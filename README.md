@@ -102,7 +102,7 @@ WebUI「整理规则」操作列的眼睛图标可打开**整理计划预览**�
 services:
   mediasorter:
     build: .
-    image: mediasorter:latest
+    image: ghcr.io/adaier1/mediasorter:latest
     container_name: mediasorter
     restart: unless-stopped
     ports:
@@ -155,7 +155,7 @@ docker compose logs -f mediasorter
 docker pull ghcr.io/adaier1/mediasorter:latest
 ```
 
-`docker-compose.yml` 里把 `build: .` 与 `image: mediasorter:latest` 换成上面的 GHCR 地址即可。
+`docker-compose.yml` 默认 `image: ghcr.io/adaier1/mediasorter:latest`：保留 `build: .` 时 `docker compose up -d --build` 本地构建；想直接用预构建镜像，删掉 `build:` 这行后 `docker compose pull && docker compose up -d` 即可。
 
 ### 挂载目录
 

@@ -1,7 +1,7 @@
 services:
   mediasorter:
     build: .
-    image: mediasorter:latest
+    image: ghcr.io/adaier1/mediasorter:latest
     container_name: mediasorter
     restart: unless-stopped
     ports:
