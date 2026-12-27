@@ -1,6 +1,6 @@
 services:
   mediasorter:
-    build: .
+    # 需要本地构建时在下一行加回：build: .
     image: ghcr.io/adaier1/mediasorter:latest
     container_name: mediasorter
     restart: unless-stopped
