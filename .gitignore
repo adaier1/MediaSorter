@@ -1,0 +1,15 @@
+# 本地运行数据（config.json 含 TMDB Key / WebDAV 密码等敏感信息），不入库
+/data/
+# 媒体文件（运行时通过卷挂载提供）
+/media/
+# 自训练模型 MediaSorterV6A 已随仓库发布；其他本地模型目录不入库
+/models/*
+!/models/MediaSorterV6A/
+# 构建产物与临时文件
+/bin/
+/tmp/
+*.exe
+*.log
+# 系统文件
+Thumbs.db
+.DS_Store

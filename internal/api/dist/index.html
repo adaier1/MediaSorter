@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MediaSorter · 影视整理</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('mediasorter-theme');
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  } catch (e) { document.documentElement.dataset.theme = 'light'; }
+})();
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <!-- 侧边栏 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">▦</div>
+      <div class="brand-text">
+        <div class="brand-name">MediaSorter</div>
+        <div class="brand-sub">影视文件整理</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">
+        <div class="nav-label">主菜单</div>
+        <a class="nav-item active" data-view="dashboard"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span class="nav-text">总览</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">媒体管理</div>
+        <a class="nav-item" data-view="storages"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="nav-text">存储</span></a>
+        <a class="nav-item" data-view="rules"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface-2)"/><circle cx="16" cy="12" r="2" fill="var(--surface-2)"/><circle cx="11" cy="18" r="2" fill="var(--surface-2)"/></svg></span><span class="nav-text">整理规则</span></a>
+        <a class="nav-item" data-view="schedule"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-text">定时任务</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">系统</div>
+        <a class="nav-item" data-view="ai"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span class="nav-text">识别设置</span></a>
+        <a class="nav-item" data-view="logs"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span class="nav-text">日志</span></a>
+        <a class="nav-item" data-view="settings"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">设置</span></a>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="ai-badge" id="aiBadge">AI 引擎加载中…</div>
+    </div>
+  </aside>
+
+  <!-- 主区域 -->
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="crumb">MEDIASORTER <span style="margin:0 5px">/</span> <b id="viewCrumb">总览</b></div>
+        <div class="topbar-title" id="viewTitle">整理总览</div>
+        <div class="topbar-sub" id="viewSub">影视文件整理状态一览，扫描、归档与识别尽在掌握。</div>
+      </div>
+      <div class="topbar-actions">
+        <span class="status-pill" id="runStatus">运行中</span>
+        <button class="theme-btn" id="btnTheme" title="切换深色 / 浅色外观" aria-label="切换深色或浅色外观">
+          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 总览 -->
+    <section class="view" id="view-dashboard">
+      <div class="cards">
+        <div class="card stat">
+          <div class="stat-label">存储后端</div>
+          <div class="stat-value" id="statStorages">-</div>
+          <div class="stat-foot">已配置的存储</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">整理规则</div>
+          <div class="stat-value" id="statRules">-</div>
+          <div class="stat-foot">生效中的规则</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">识别模型</div>
+          <div class="stat-value" id="statAI">-</div>
+          <div class="stat-foot">文件名识别方式</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">定时任务</div>
+          <div class="stat-value" id="statSchedule">-</div>
+          <div class="stat-foot">自动扫描计划</div>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">最近整理</div>
+            <a class="card-link" data-view="logs">全部日志 →</a>
+          </div>
+          <div class="timeline" id="recentActivity"></div>
+        </div>
+        <div class="col-stack">
+          <div class="card">
+            <div class="card-title">运行状态</div>
+            <div class="status-grid" id="statusKV"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 存储 -->
+    <section class="view hidden" id="view-storages">
+      <div class="storage-grid" id="storageGrid"></div>
+    </section>
+
+    <!-- 规则 -->
+    <section class="view hidden" id="view-rules">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">整理规则</div>
+            <div style="color:var(--text-3);font-size:11px">按任务顺序执行的文件归档规则</div>
+          </div>
+          <button class="btn btn-primary" id="btnAddRule">+ 添加规则</button>
+        </div>
+        <div class="table-wrap">
+          <table class="rule-table" id="ruleTable">
+            <colgroup>
+              <col style="width:17%"><col style="width:21%"><col style="width:21%"><col style="width:10%"><col style="width:15%"><col style="width:16%">
+            </colgroup>
+            <thead><tr><th>任务</th><th>源目录</th><th>目标目录</th><th>操作方式</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 扫描与整理 -->
+    <section class="view hidden" id="view-scan">
+      <div class="card">
+        <div class="card-title">扫描与整理</div>
+        <div class="scan-controls">
+          <label class="check"><input type="checkbox" id="chkDryRun"> 演练模式（只报告不移动）</label>
+          <button class="btn btn-primary" id="btnScan">开始扫描</button>
+          <span class="scan-status" id="scanStatus"></span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">重名文件分组</div>
+        <div id="dupGroups" class="dup-groups"></div>
+      </div>
+    </section>
+
+    <!-- 定时任务 -->
+    <section class="view hidden" id="view-schedule">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">定时任务</div>
+            <div class="card-sub">一个定时任务绑定一条整理规则，到点只执行所选规则</div>
+          </div>
+          <button class="btn btn-primary" id="btnAddSchedule">+ 新建定时任务</button>
+        </div>
+        <div class="table-wrap">
+          <table class="table schedule-table" id="scheduleTable">
+            <thead><tr><th class="sched-switch-col"></th><th>任务</th><th>触发计划</th><th>状态</th><th>下次运行</th><th>上次运行</th><th>操作</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 识别模型 -->
+    <section class="view hidden" id="view-ai">
+      <div class="settings-wrap">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">识别模型</div>
+            <div class="card-sub">模型按文件夹管理：模型目录下每个子文件夹即一个模型，名称跟随文件夹；保存并重启服务后生效</div>
+          </div>
+          <button class="btn" id="btnRefreshAIModels">刷新模型目录</button>
+        </div>
+        <div class="ai-dir-bar">
+          <span class="ai-dir-label">模型目录</span>
+          <code id="aiDirPath">—</code>
+          <span class="ai-dir-meta" id="aiDirMeta"></span>
+        </div>
+        <div class="ai-model-list" id="aiModelOptions">
+          <div class="ai-empty">正在读取模型目录…</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">模型状态与参数</div>
+            <div class="card-sub">以下每个选项以独立圆角矩形展示</div>
+          </div>
+        </div>
+        <div class="ai-option-grid" id="aiOptions"></div>
+        <div class="ai-save-row">
+          <div class="hint" id="aiSaveHint">选择可用模型后保存，重启服务后生效。</div>
+          <button class="btn btn-primary" id="btnSaveAI">保存模型配置</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">目录名补片名</div>
+            <div class="card-sub">文件名没有片名、乱码或只有序号（如 001.mkv）时，读取文件夹名称确定片名</div>
+          </div>
+        </div>
+        <div class="tmdb-form">
+          <label class="switch-row"><span class="switch-label">启用目录名补片名</span><span class="switch"><input type="checkbox" id="tfEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+          <div class="form-grid">
+            <label class="field"><span>最多向上读取层数</span>
+              <select id="tfLevels">
+                <option value="1" data-seg-label="1 层">1 层（仅文件所在文件夹）</option>
+                <option value="2" data-seg-label="2 层">2 层</option>
+                <option value="3" data-seg-label="3 层">3 层（默认，上限）</option>
+              </select>
+            </label>
+          </div>
+          <div class="hint">从文件所在目录向外逐层检查，自动跳过纯序号、乱码及通用目录名（如 Season 02、Movies）；命中后先补片名再进行 TMDB 校验与重命名。保存后立即生效。</div>
+          <div class="tmdb-actions">
+            <button type="button" class="btn btn-primary" id="btnSaveTitleFallback">保存设置</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">TMDB 设置</div>
+            <div class="card-sub">提取片名后先在 TMDB 搜索：命中则继续整理（英文名自动换成中文译名），未命中则跳过该文件</div>
+          </div>
+          <span class="badge gray" id="tmdbStatusBadge">未配置</span>
+        </div>
+        <div class="tmdb-form">
+          <label class="switch-row"><span class="switch-label">启用 TMDB 片名校验与中文名替换</span><span class="switch"><input type="checkbox" id="tmdbEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+          <div class="form-grid">
+            <label class="field tmdb-span-2"><span>TMDB API Key / Read Access Token</span>
+              <div class="tmdb-key-row">
+                <input type="password" id="tmdbAPIKey" autocomplete="off" placeholder="在 themoviedb.org → 设置 → API 中申请 v3 API Key 或 v4 Read Access Token">
+                <button type="button" class="btn" id="btnToggleTMDBKey">显示</button>
+              </div>
+            </label>
+            <label class="field"><span>中文标题语言</span>
+              <select id="tmdbLanguage">
+                <option value="zh-CN" data-seg-label="简体中文">简体中文 (zh-CN)</option>
+                <option value="zh-TW" data-seg-label="繁体中文">繁体中文 (zh-TW)</option>
+                <option value="zh-HK" data-seg-label="香港繁体">中国香港繁体 (zh-HK)</option>
+                <option value="en-US" data-seg-label="英文">英文 (en-US)</option>
+              </select>
+            </label>
+          </div>
+          <div class="hint">API Key 仅保存在本地配置文件中；编辑时留空或保持「******」表示不修改已保存的 Key。支持 TMDB v3 API Key（32 位）与 v4 Read Access Token（Bearer 认证）。</div>
+          <div class="tmdb-actions">
+            <span class="test-result" id="tmdbTestResult"></span>
+            <button type="button" class="btn" id="btnTestTMDB">测试连接</button>
+            <button type="button" class="btn btn-primary" id="btnSaveTMDB">保存设置</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">片名搜索预览</div>
+            <div class="card-sub">用当前配置试搜一个片名，确认 TMDB 是否命中以及最终用于归档的中文片名</div>
+          </div>
+          <button type="button" class="btn btn-primary" id="btnTMDBSearch">搜索预览</button>
+        </div>
+        <div class="form-grid tmdb-preview-grid">
+          <label class="field"><span>片名</span><input type="text" id="tmdbQuery" placeholder="例如：Inception 或 沧元图"></label>
+          <label class="field"><span>媒体类型</span>
+            <select id="tmdbMediaType">
+              <option value="" data-seg-label="自动">自动（电影 + 剧集）</option>
+              <option value="movie" data-seg-label="电影">电影</option>
+              <option value="episode" data-seg-label="剧集">剧集</option>
+            </select>
+          </label>
+          <label class="field"><span>年份（可选）</span><input type="number" id="tmdbYear" min="1888" max="2100" placeholder="如 2010"></label>
+        </div>
+        <div class="tmdb-preview hidden" id="tmdbPreview"></div>
+      </div>
+      </div>
+    </section>
+
+    <!-- 日志 -->
+    <section class="view hidden" id="view-logs">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">日志</div>
+            <div class="card-sub">记录文件整理与系统运行事件，最多保留最近 500 条，超出后自动删除最旧记录</div>
+          </div>
+          <div class="log-head-actions">
+            <span class="card-sub" id="logCount"></span>
+            <button class="btn" id="btnRefreshLogs">刷新</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table" id="logTable">
+            <thead><tr><th>时间</th><th>状态</th><th>来源</th><th>目标</th><th>说明</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view hidden" id="view-settings">
+      <div class="settings-wrap">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">登录账号</div>
+              <div class="card-sub">修改访问本控制台的登录账号与密码，保存后立即生效</div>
+            </div>
+            <span class="badge green" id="authCurrentBadge">当前账号：admin</span>
+          </div>
+          <div class="tmdb-form">
+            <div class="form-grid">
+              <label class="field"><span>当前密码（修改保存必填）</span><input type="password" id="authCurrentPass" autocomplete="current-password" placeholder="输入当前登录密码"></label>
+              <label class="field"><span>新账号（留空保持不变）</span><input type="text" id="authNewUser" autocomplete="off" placeholder="默认 admin"></label>
+              <label class="field"><span>新密码（留空保持不变）</span><input type="password" id="authNewPass" autocomplete="new-password" placeholder="至少 6 个字符"></label>
+              <label class="field"><span>确认新密码</span><input type="password" id="authNewPass2" autocomplete="new-password" placeholder="再次输入新密码"></label>
+            </div>
+            <div class="hint">默认账号 admin / admin123，建议尽快修改。密码以 bcrypt 哈希保存在配置文件中；修改密码后其他设备会被退出登录，需用新密码重新登录。</div>
+            <div class="tmdb-actions">
+              <button type="button" class="btn" id="btnLogout">退出当前设备</button>
+              <div class="spacer"></div>
+              <button type="button" class="btn btn-primary" id="btnSaveAuth">保存登录设置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 存储编辑弹窗 -->
+<div class="modal hidden" id="modalStorage">
+  <div class="modal-box">
+    <div class="modal-title" id="storageModalTitle">添加存储</div>
+    <div class="form-grid">
+      <label class="field"><span>名称</span><input type="text" id="stName"></label>
+      <div class="field"><span>类型</span>
+        <div class="custom-select" id="stTypeWrap">
+          <button type="button" class="cs-trigger cs-trigger-box" id="stTypeTrigger">
+            <span id="stTypeText">本地目录</span><span class="cs-caret">▾</span>
+          </button>
+          <div class="cs-panel hidden" id="stTypePanel">
+            <div class="cs-option selected" data-value="local">本地目录</div>
+            <div class="cs-option" data-value="webdav">WebDAV</div>
+            <div class="cs-option" data-value="smb">SMB/CIFS</div>
+          </div>
+          <input type="hidden" id="stType" value="local">
+        </div>
+      </div>
+    </div>
+    <div id="stFieldsLocal" class="st-fields">
+      <label class="field"><span>目录路径（容器内）</span><input type="text" id="stPath" placeholder="/media"></label>
+    </div>
+    <div id="stFieldsWebdav" class="st-fields hidden">
+      <label class="field"><span>服务器地址</span><input type="text" id="stUrl" placeholder="http://192.168.1.30:5244"></label>
+      <div class="hint">只需填根地址，<b>/dav</b> 会自动补全（AList / 群晖等）。其他服务可填完整路径。</div>
+      <label class="field"><span>用户名</span><input type="text" id="stUser"></label>
+      <label class="field"><span>密码</span><input type="password" id="stPass"></label>
+      <label class="field"><span>API 令牌（可选，OpenList 推荐）</span><input type="password" id="stToken" autocomplete="off" placeholder="OpenList 管理后台中的管理员 API 令牌；留空则使用账号密码"></label>
+      <div class="hint">填写令牌后以 <code>Authorization: Bearer 令牌</code> 方式认证，优先于用户名/密码，可避免 Basic 认证失败累计触发 OpenList 429 限流（锁定 5 分钟）。编辑时留空表示保持原密码/令牌不变。</div>
+      <label class="field"><span>根路径（可选）</span><input type="text" id="stRoot" placeholder="/ 默认网盘根目录"></label>
+    </div>
+    <div id="stFieldsSmb" class="st-fields hidden">
+      <label class="field"><span>主机</span><input type="text" id="stHost" placeholder="192.168.1.10"></label>
+      <label class="field"><span>共享名</span><input type="text" id="stShare" placeholder="media"></label>
+      <label class="field"><span>子目录</span><input type="text" id="stSubDir" placeholder="/"></label>
+      <label class="field"><span>域（可选）</span><input type="text" id="stDomain"></label>
+      <label class="field"><span>用户名</span><input type="text" id="stSmbUser"></label>
+      <label class="field"><span>密码</span><input type="password" id="stSmbPass"></label>
+    </div>
+    <div class="storage-modal-actions">
+      <button class="btn storage-delete-btn hidden" id="btnDeleteStorage">删除存储</button>
+      <div class="storage-actions-right">
+        <span class="test-result" id="storageTestResult"></span>
+        <button class="btn" id="btnTestStorage">测试连接</button>
+        <button class="btn" data-close>取消</button>
+        <button class="btn btn-primary" id="btnSaveStorage">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 规则编辑弹窗 -->
+<div class="modal hidden" id="modalRule">
+  <div class="modal-box modal-task">
+    <aside class="task-aside">
+      <div class="task-aside-title">整理任务</div>
+      <div class="task-aside-en">MEDIA ORGANIZE</div>
+    </aside>
+    <div class="task-body">
+      <div class="task-head">
+        <div class="modal-title" id="ruleModalTitle" style="margin:0">修改整理任务</div>
+        <button class="task-close" data-close aria-label="关闭">×</button>
+      </div>
+
+      <!-- 整理目录（大卡） -->
+      <div class="task-source">
+        <div class="task-source-logo">▦</div>
+        <div class="task-source-info">
+          <div class="task-source-label">整理目录</div>
+          <div class="task-source-value" id="ruSourceDirText">全部存储</div>
+        </div>
+        <button class="task-source-change" id="btnPickSourceDir">更改</button>
+        <input type="hidden" id="ruSourceDir">
+      </div>
+
+      <div class="task-grid">
+        <div class="task-field">
+          <div class="task-field-label">任务名称</div>
+          <input type="text" id="ruName" placeholder="例如：剧集整理">
+        </div>
+        <div class="task-field">
+          <div class="task-field-label">操作方式</div>
+          <div class="custom-select" id="ruActionWrap">
+            <button type="button" class="cs-trigger" id="ruActionTrigger">
+              <span id="ruActionText">移动到新目录</span><span class="cs-caret">▾</span>
+            </button>
+            <div class="cs-panel hidden" id="ruActionPanel">
+              <div class="cs-option selected" data-value="move">移动到新目录</div>
+              <div class="cs-option" data-value="rename_in_place">原地重命名</div>
+            </div>
+            <input type="hidden" id="ruAction" value="move">
+          </div>
+        </div>
+        <div class="task-field task-target-field">
+          <div class="task-field-label">目标目录</div>
+          <div class="task-path-row">
+            <div class="task-path-value" id="ruMoveToText"><span class="path-empty">未选择目标目录</span></div>
+            <button type="button" class="task-source-change task-path-change" id="btnPickTargetDir">更改</button>
+          </div>
+          <input type="hidden" id="ruMoveTo">
+        </div>
+        <div class="task-field">
+          <div class="task-field-label">文件过滤</div>
+          <div class="multi-select" id="extMulti">
+            <button type="button" class="multi-trigger" id="extTrigger">
+              <span id="extTriggerText">全部格式</span><span class="caret">▾</span>
+            </button>
+            <div class="multi-panel hidden" id="extPanel">
+              <div class="multi-panel-head">
+                <button type="button" class="multi-action" data-ext-all>全选</button>
+                <button type="button" class="multi-action" data-ext-none>全部（清空）</button>
+              </div>
+              <div class="multi-options" id="extOptions"></div>
+            </div>
+          </div>
+        </div>
+        <div class="task-field span-2">
+          <div class="task-field-label">媒体类型（AI 自动识别，可按需限定）</div>
+          <div class="custom-select" id="ruMediaTypeWrap">
+            <button type="button" class="cs-trigger" id="ruMediaTypeTrigger">
+              <span id="ruMediaTypeText">自动识别 · 电影/剧集</span><span class="cs-caret">▾</span>
+            </button>
+            <div class="cs-panel hidden" id="ruMediaTypePanel">
+              <div class="cs-option selected" data-value="">自动识别 · 电影/剧集</div>
+              <div class="cs-option" data-value="movie">仅电影</div>
+              <div class="cs-option" data-value="episode">仅剧集</div>
+            </div>
+            <input type="hidden" id="ruMediaType" value="">
+          </div>
+        </div>
+      </div>
+
+      <!-- 自动创建文件夹（电影/剧集目录模板分开） + 文件名模板（电影/剧集分开） + 快捷插入变量 -->
+      <div class="tpl-section">
+        <div class="tpl-media-group" data-tpl-media="movie">
+          <div class="tpl-row-label">电影 · 自动创建文件夹（目录模板）</div>
+          <input type="text" id="ruDirTemplateMovie" class="tpl-input" placeholder="{{title}}({{year}}){{{tmdb_id}}}">
+        </div>
+        <div class="tpl-media-group" data-tpl-media="episode">
+          <div class="tpl-row-label">剧集 · 自动创建文件夹（目录模板）</div>
+          <input type="text" id="ruDirTemplateEpisode" class="tpl-input" placeholder="{{title}}({{year}}){{{tmdb_id}}}/season {{season}}">
+        </div>
+        <div class="tpl-hint">电影与剧集分别按各自模板在目标目录下自动创建子文件夹：只有显式写 / 才会创建多级文件夹（如 {{title}}/Season {{season}}），相邻变量会拼在同一层而不会自动拆目录；同名文件夹已存在时直接复用。留空时自动使用灰色提示的默认模板；点击下方变量可插入当前聚焦的模板框，{{tmdb_id}} 在启用 TMDB 校验并命中后才有值。<span id="tmdbOffHint" class="tmdb-off-hint hidden">当前 TMDB 未启用：{{tmdb_id}} 变量已禁用，模板中不能使用；整理将跳过 TMDB 校验，直接使用模型识别的片名。</span></div>
+        <div class="tpl-media-group" data-tpl-media="movie">
+          <div class="tpl-row-label">电影 · 文件名模板</div>
+          <input type="text" id="ruNameTemplateMovie" class="tpl-input" placeholder="{{title}}({{year}})">
+        </div>
+        <div class="tpl-media-group" data-tpl-media="episode">
+          <div class="tpl-row-label">剧集 · 文件名模板</div>
+          <input type="text" id="ruNameTemplateEpisode" class="tpl-input" placeholder="{{title}}.S{{season}}E{{episode}}">
+        </div>
+        <div class="tpl-hint">电影与剧集分别按各自模板命名文件，扩展名未写时自动保留原扩展名；模板中出现的 / 会被忽略，不会创建子目录。留空时自动使用灰色提示的默认模板。</div>
+        <div class="tpl-chips">
+          <button type="button" class="tpl-chip tpl-title" data-var="{{title}}"><b>{{title}}</b><span>片名</span></button>
+          <button type="button" class="tpl-chip tpl-tmdbid" data-var="{{tmdb_id}}"><b>{{tmdb_id}}</b><span>TMDB ID</span></button>
+          <button type="button" class="tpl-chip tpl-year" data-var="{{year}}"><b>{{year}}</b><span>年份</span></button>
+          <button type="button" class="tpl-chip tpl-season" data-var="{{season}}"><b>{{season}}</b><span>季号</span></button>
+          <button type="button" class="tpl-chip tpl-episode" data-var="{{episode}}"><b>{{episode}}</b><span>集号</span></button>
+          <button type="button" class="tpl-chip tpl-resolution" data-var="{{resolution}}"><b>{{resolution}}</b><span>分辨率</span></button>
+          <button type="button" class="tpl-chip tpl-ext" data-var="{{ext}}"><b>{{ext}}</b><span>扩展名</span></button>
+          <button type="button" class="tpl-chip tpl-name" data-var="{{name}}"><b>{{name}}</b><span>文件名</span></button>
+          <button type="button" class="tpl-chip tpl-datadir" data-var="{{data_dir}}"><b>{{data_dir}}</b><span>数据目录</span></button>
+          <button type="button" class="tpl-chip tpl-mediatype" data-var="{{media_type}}"><b>{{media_type}}</b><span>电影/剧集</span></button>
+          <button type="button" class="tpl-chip tpl-type" data-var="{{type}}"><b>{{type}}</b><span>英文类型</span></button>
+        </div>
+      </div>
+
+      <div class="task-foot">
+        <button class="btn" id="btnPreviewDraft">预览效果</button>
+        <button class="btn btn-primary" id="btnSaveRule">更新任务</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 定时任务编辑弹窗 -->
+<div class="modal hidden" id="modalSchedule">
+  <div class="modal-box sched-modal-box">
+    <div class="modal-title" id="scheduleModalTitle">新建定时任务</div>
+    <label class="field"><span>任务名称（可选，留空显示关联规则名）</span>
+      <input type="text" id="schName" maxlength="40" placeholder="如：夜间整理电影">
+    </label>
+    <div class="field">
+      <span>整理规则（必选，一个定时任务只执行一条规则）</span>
+      <div class="custom-select" id="schRuleWrap">
+        <button type="button" class="cs-trigger cs-trigger-box" id="schRuleTrigger">
+          <span id="schRuleText">选择整理规则</span><span class="cs-caret">▾</span>
+        </button>
+        <div class="cs-panel hidden" id="schRulePanel"></div>
+        <input type="hidden" id="schRule" value="">
+      </div>
+    </div>
+    <div class="sched-rule-preview" id="schRulePreview"></div>
+
+    <div class="field sched-trigger-field">
+      <span>触发方式</span>
+      <div class="trigger-tabs" id="schTriggerTabs" role="tablist">
+        <button type="button" class="trigger-tab active" data-trigger="daily">每天定时触发</button>
+        <button type="button" class="trigger-tab" data-trigger="interval">间隔触发</button>
+      </div>
+      <input type="hidden" id="schTriggerType" value="daily">
+    </div>
+
+    <div class="sched-time-card">
+      <div class="sched-time-label" id="schTimeLabel">每天执行时间</div>
+      <button type="button" class="sched-time-btn" id="btnPickScheduleTime">
+        <span class="sched-time-value" id="schTimeDisplay">03:00</span>
+        <span class="sched-time-desc" id="schTimeDesc">每天 03:00 执行一次</span>
+        <span class="sched-time-arrow">›</span>
+      </button>
+    </div>
+    <div class="sched-trigger-hint" id="schTriggerHint">将在每天的所选时间自动执行绑定的整理规则。</div>
+
+    <label class="check"><input type="checkbox" id="schEnabled"> 启用此定时任务</label>
+    <div class="modal-actions">
+      <div class="spacer"></div>
+      <button class="btn" data-close>取消</button>
+      <button class="btn btn-primary" id="btnSaveSchedule">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 时间滚轮选择弹层 -->
+<div class="modal hidden time-sheet-modal" id="modalTimePicker">
+  <div class="time-sheet" role="dialog" aria-modal="true" aria-labelledby="timePickerTitle">
+    <div class="time-sheet-title" id="timePickerTitle">每天执行时间</div>
+    <div class="time-wheels">
+      <div class="time-wheel-col" id="wheelHours" aria-label="小时"></div>
+      <div class="time-wheel-col" id="wheelMinutes" aria-label="分钟"></div>
+      <div class="time-wheel-band"></div>
+    </div>
+    <div class="time-wheels-units"><span>时</span><span>分</span></div>
+    <div class="time-picker-error hidden" id="timePickerError"></div>
+    <div class="time-sheet-actions">
+      <button type="button" class="time-btn time-btn-cancel" id="btnTimeCancel">取消</button>
+      <button type="button" class="time-btn time-btn-confirm" id="btnTimeConfirm">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文件夹选择弹窗 -->
+<div class="modal hidden" id="modalPicker">
+  <div class="modal-box modal-box-lg">
+    <div class="modal-title" id="pickerTitle">选择整理目录</div>
+    <div class="form-grid" style="grid-template-columns: 200px 1fr">
+      <div class="field"><span>存储</span>
+        <div class="custom-select" id="pickStorageWrap">
+          <button type="button" class="cs-trigger cs-trigger-box" id="pickStorageTrigger">
+            <span id="pickStorageText">选择存储</span><span class="cs-caret">▾</span>
+          </button>
+          <div class="cs-panel hidden" id="pickStoragePanel"></div>
+          <input type="hidden" id="pickStorage" value="">
+        </div>
+      </div>
+      <label class="field"><span>当前路径</span><input type="text" id="pickPath" value="/" readonly></label>
+    </div>
+    <div class="picker-breadcrumb" id="pickBreadcrumb">/</div>
+    <div class="picker-list" id="pickList"><div class="picker-loading">加载中…</div></div>
+    <div class="modal-actions">
+      <span class="hint" id="pickHint" style="margin:0">选择一个文件夹，或点击「选择当前目录」</span>
+      <div class="spacer"></div>
+      <button class="btn" data-close>取消</button>
+      <button class="btn btn-primary" id="btnPickConfirm">选择当前目录</button>
+    </div>
+  </div>
+</div>
+
+<!-- 任务日志弹窗 -->
+<div class="modal hidden" id="modalRuleLog">
+  <div class="modal-box rule-log-box">
+    <div class="rule-log-head">
+      <div class="rule-log-title-wrap">
+        <span class="rule-log-title" id="ruleLogTitle">任务日志</span>
+        <span class="rule-log-badge idle" id="ruleLogBadge">已启用</span>
+      </div>
+      <button type="button" class="rule-log-close" id="btnRuleLogClose" title="关闭">✕</button>
+    </div>
+    <div class="rule-log-meta">
+      <span id="ruleLogStat">0 项 · 改0 · 移0 · 失0</span>
+      <span class="rule-log-hint">最近日志</span>
+    </div>
+    <div class="rule-log-console" id="ruleLogConsole"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="modalRulePreview">
+  <div class="modal-box pv-box">
+    <div class="pv-head">
+      <div class="pv-title-wrap">
+        <span class="pv-title">整理计划预览</span>
+        <span class="pv-count" id="pvCount">· 0 项整理</span>
+      </div>
+      <button type="button" class="pv-close" id="btnPvClose" title="关闭">✕</button>
+    </div>
+    <div class="pv-tabs">
+      <div class="pv-tab active">待整理 <span class="pv-tab-num" id="pvTabNum">0</span></div>
+      <div class="pv-tabs-right" id="pvMeta"></div>
+    </div>
+    <div class="pv-body" id="pvBody">
+      <div class="pv-loading">正在生成整理计划…</div>
+    </div>
+    <div class="pv-foot">
+      <span class="pv-foot-hint" id="pvFootHint">仅预览，不会移动或重命名任何文件</span>
+      <div class="spacer"></div>
+      <button class="btn" id="btnPvRegen">重新生成</button>
+      <button class="btn pv-exec" id="btnPvExecute">确认执行</button>
+    </div>
+  </div>
+</div>
+
+<!-- 修改识别出的片名弹窗 -->
+<div class="modal hidden" id="modalTitleEdit">
+  <div class="modal-box te-box">
+    <div class="modal-title">修改识别出的片名</div>
+    <div class="te-source" id="teSource"></div>
+    <label class="field">
+      <span>片名（手动填写后优先用于 TMDB 搜索与整理命名，不再使用自动识别结果）</span>
+      <input type="text" id="teTitle" placeholder="输入正确的片名" autocomplete="off">
+    </label>
+    <div class="hint" id="teHint">保存后将以该片名重新查询 TMDB 并刷新整理计划预览；手动片名不会被 TMDB 译名覆盖。</div>
+    <div class="te-foot">
+      <button type="button" class="btn hidden" id="btnTeReset">恢复自动识别</button>
+      <div class="spacer"></div>
+      <button type="button" class="btn" id="btnTeCancel">取消</button>
+      <button type="button" class="btn btn-primary" id="btnTeSave">保存并重新生成</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="modalConfirm">
+  <div class="modal-box confirm-box">
+    <div class="modal-title" id="confirmTitle">确认操作</div>
+    <div class="confirm-msg" id="confirmMsg"></div>
+    <div class="modal-actions">
+      <div class="spacer"></div>
+      <button type="button" class="btn" id="btnConfirmNo">取消</button>
+      <button type="button" class="btn btn-danger-solid" id="btnConfirmYes">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 登录页 -->
+<div class="login-overlay hidden" id="loginOverlay">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="brand-icon">▦</div>
+      <div>
+        <div class="login-title">MediaSorter</div>
+        <div class="login-sub">登录后进入影视整理控制台</div>
+      </div>
+    </div>
+    <label class="field"><span>账号</span><input type="text" id="loginUser" autocomplete="username" placeholder="admin"></label>
+    <label class="field"><span>密码</span><input type="password" id="loginPass" autocomplete="current-password" placeholder="输入登录密码"></label>
+    <div class="login-error hidden" id="loginError"></div>
+    <button type="button" class="btn btn-primary login-btn" id="btnLogin">登 录</button>
+    <div class="login-default">默认账号：admin / admin123</div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

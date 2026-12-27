@@ -1,0 +1,57 @@
+{
+  "listen": ":8090",
+  "storages": [
+    {
+      "id": "local",
+      "name": "本地媒体库",
+      "type": "local",
+      "enabled": true,
+      "path": "C:/Users/admin/Desktop/VideoCompilation/mediasorter/testdata/media"
+    }
+  ],
+  "rules": [
+    {
+      "id": "default-episode",
+      "name": "剧集默认归档",
+      "enabled": true,
+      "title_pattern": "",
+      "year_min": 0,
+      "year_max": 0,
+      "min_resolution": "",
+      "move_to": "{{data_dir}}/library/tv/{{title}}/Season {{season}}",
+      "dry_run": false,
+      "rename_mode": "standard",
+      "duplicate_action": "move",
+      "duplicate_to": "{{data_dir}}/duplicates"
+    },
+    {
+      "id": "default-movie",
+      "name": "电影默认归档",
+      "enabled": true,
+      "title_pattern": "",
+      "year_min": 0,
+      "year_max": 0,
+      "min_resolution": "",
+      "move_to": "{{data_dir}}/library/movies/{{title}} ({{year}})",
+      "dry_run": false,
+      "rename_mode": "standard",
+      "duplicate_action": "move",
+      "duplicate_to": "{{data_dir}}/duplicates"
+    }
+  ],
+  "schedule": {
+    "enabled": false,
+    "cron": "0 3 * * *",
+    "scan_all_enabled_storages": true,
+    "last_run": "2026-12-22T00:04:51+08:00"
+  },
+  "ai": {
+    "enabled": true,
+    "model_path": "/models/anime_filename_parser.onnx",
+    "vocab_path": "",
+    "threads": 0,
+    "auto_download": false
+  },
+  "data_dir": "C:\\Users\\admin\\Desktop\\VideoCompilation\\mediasorter\\testdata",
+  "max_move_mb": 0
+}

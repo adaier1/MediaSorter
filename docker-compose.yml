@@ -1,0 +1,27 @@
+services:
+  mediasorter:
+    build: .
+    image: mediasorter:latest
+    container_name: mediasorter
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    environment:
+      # 可选：旧版 API 访问令牌（X-Auth-Token / ?token=），作为登录之外的旁路凭证；WebUI 默认使用 admin/admin123 登录
+      MEDIASORTER_TOKEN: ""
+      # AI 推理 CPU 线程数（0=自动）
+      MEDIASORTER_THREADS: "0"
+      TZ: Asia/Shanghai
+    volumes:
+      # 应用数据目录：配置、系统日志、重名转移默认目录（不存放媒体文件）
+      - ./data:/data
+      # 识别模型目录：放置 ONNX 模型及词表/标签文件
+      - ./models:/models
+      # 本地媒体目录：整理规则的源目录与目标目录都在这里；可把宿主机侧 ./media 换成实际媒体文件夹
+      - ./media:/media
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

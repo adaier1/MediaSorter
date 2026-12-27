@@ -1,0 +1,24 @@
+# 版本控制与本地数据
+.git
+.gitignore
+testdata/
+tmp/
+bin/
+web/
+deploy/
+scripts/
+models/
+data/
+media/
+*.md
+!README.md
+
+# Windows 构建产物与第三方库（仅保留 Linux 运行时库）
+onnxruntime.dll
+third_party/onnxruntime/
+
+# Go 构建缓存
+*.exe
+*.exe~
+*.dll
+*.so~
