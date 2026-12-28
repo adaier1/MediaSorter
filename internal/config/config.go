@@ -134,11 +134,13 @@ type AIConfig struct {
 }
 
 // TMDBConfig TMDB 检索与片名中文化配置。
-// 启用后，提取片名会先在 TMDB 搜索：搜不到则跳过该文件，搜到则优先使用中文译名。
+// 启用校验后，提取片名会先在 TMDB 搜索：搜不到则跳过该文件，搜到才继续整理；
+// ReplaceTitle 独立控制命中后是否把识别片名替换为 TMDB 译名。
 type TMDBConfig struct {
-	Enabled  bool   `json:"enabled"`  // 是否启用 TMDB 校验与中文名替换
-	APIKey   string `json:"api_key"`  // 敏感：TMDB v3 API Key 或 v4 Read Access Token，API 返回时脱敏
-	Language string `json:"language"` // 优先中文标题语言，默认 zh-CN
+	Enabled      bool   `json:"enabled"`       // 是否启用 TMDB 片名校验（未命中跳过，命中记录 TMDB ID）
+	ReplaceTitle bool   `json:"replace_title"` // 命中后是否用 TMDB 译名替换识别出的片名
+	APIKey       string `json:"api_key"`       // 敏感：TMDB v3 API Key 或 v4 Read Access Token，API 返回时脱敏
+	Language     string `json:"language"`      // 优先中文标题语言，默认 zh-CN
 }
 
 // Effective 返回 TMDB 校验是否实际生效：启用且已填写 API Key。
@@ -229,8 +231,9 @@ func Default() *Config {
 			Threads:   0,
 		},
 		TMDB: TMDBConfig{
-			Enabled:  false,
-			Language: "zh-CN",
+			Enabled:      false,
+			ReplaceTitle: true, // 旧配置文件缺少该字段时保留原有中文名替换行为
+			Language:     "zh-CN",
 		},
 		Auth: AuthConfig{
 			Username: "admin",

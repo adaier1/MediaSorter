@@ -143,7 +143,7 @@ func TestTMDBVerificationDuringScan(t *testing.T) {
 		Rules: []config.Rule{
 			{ID: "r1", Name: "测试规则", Enabled: true, SourceDir: "local:/1", MoveTo: "local:/2", DuplicateAction: "move"},
 		},
-		TMDB:    config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"},
+		TMDB:    config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"},
 		DataDir: root,
 	}
 	raw, _ := json.Marshal(cfg)
@@ -207,7 +207,7 @@ func TestTMDBIDInRenameAndDirTemplate(t *testing.T) {
 				NameTemplate: "{{title}} ({{tmdb_id}})",
 			},
 		},
-		TMDB:    config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"},
+		TMDB:    config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"},
 		DataDir: root,
 	}
 	raw, _ := json.Marshal(cfg)
@@ -257,7 +257,7 @@ func TestScanAppliesManualTitleOverride(t *testing.T) {
 				NameTemplateMovie: "{{title}}.mkv",
 			},
 		},
-		TMDB:    config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"},
+		TMDB:    config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"},
 		DataDir: root,
 	}
 	raw, _ := json.Marshal(cfg)

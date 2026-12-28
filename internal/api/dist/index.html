@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MediaSorter · 影视整理</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <script>
 (function () {
   try {
@@ -20,44 +25,42 @@
   <!-- 侧边栏 -->
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-icon">▦</div>
+      <div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
       <div class="brand-text">
         <div class="brand-name">MediaSorter</div>
         <div class="brand-sub">影视文件整理</div>
       </div>
     </div>
-    <nav class="nav">
+    <nav class="nav" aria-label="主导航">
       <div class="nav-group">
         <div class="nav-label">主菜单</div>
-        <a class="nav-item active" data-view="dashboard"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span class="nav-text">总览</span></a>
+        <button type="button" class="nav-item active" data-view="dashboard" aria-label="总览" aria-current="page"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span class="nav-text">总览</span></button>
       </div>
       <div class="nav-group">
         <div class="nav-label">媒体管理</div>
-        <a class="nav-item" data-view="storages"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="nav-text">存储</span></a>
-        <a class="nav-item" data-view="rules"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface-2)"/><circle cx="16" cy="12" r="2" fill="var(--surface-2)"/><circle cx="11" cy="18" r="2" fill="var(--surface-2)"/></svg></span><span class="nav-text">整理规则</span></a>
-        <a class="nav-item" data-view="schedule"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-text">定时任务</span></a>
+        <button type="button" class="nav-item" data-view="storages" aria-label="存储"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="nav-text">存储</span></button>
+        <button type="button" class="nav-item" data-view="rules" aria-label="整理规则"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface-2)"/><circle cx="16" cy="12" r="2" fill="var(--surface-2)"/><circle cx="11" cy="18" r="2" fill="var(--surface-2)"/></svg></span><span class="nav-text">整理规则</span></button>
+        <button type="button" class="nav-item" data-view="schedule" aria-label="定时任务"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-text">定时任务</span></button>
       </div>
       <div class="nav-group">
         <div class="nav-label">系统</div>
-        <a class="nav-item" data-view="ai"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span class="nav-text">识别设置</span></a>
-        <a class="nav-item" data-view="logs"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span class="nav-text">日志</span></a>
-        <a class="nav-item" data-view="settings"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">设置</span></a>
+        <button type="button" class="nav-item" data-view="ai" aria-label="识别设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span class="nav-text">识别设置</span></button>
+        <button type="button" class="nav-item" data-view="logs" aria-label="日志"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span class="nav-text">日志</span></button>
+        <button type="button" class="nav-item" data-view="settings" aria-label="设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">设置</span></button>
       </div>
     </nav>
-    <div class="sidebar-foot">
-      <div class="ai-badge" id="aiBadge">AI 引擎加载中…</div>
-    </div>
   </aside>
 
   <!-- 主区域 -->
   <main class="main">
     <header class="topbar">
-      <div>
-        <div class="crumb">MEDIASORTER <span style="margin:0 5px">/</span> <b id="viewCrumb">总览</b></div>
+      <div class="topbar-heading">
+        <div class="crumb">MEDIASORTER <span class="crumb-sep">/</span> <b id="viewCrumb">总览</b></div>
         <div class="topbar-title" id="viewTitle">整理总览</div>
         <div class="topbar-sub" id="viewSub">影视文件整理状态一览，扫描、归档与识别尽在掌握。</div>
       </div>
       <div class="topbar-actions">
+        <span class="ai-badge" id="aiBadge">AI 引擎加载中…</span>
         <span class="status-pill" id="runStatus">运行中</span>
         <button class="theme-btn" id="btnTheme" title="切换深色 / 浅色外观" aria-label="切换深色或浅色外观">
           <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -94,7 +97,7 @@
         <div class="card">
           <div class="card-head">
             <div class="card-title">最近整理</div>
-            <a class="card-link" data-view="logs">全部日志 →</a>
+            <a class="card-link" href="#logs" data-view="logs">全部日志 →</a>
           </div>
           <div class="timeline" id="recentActivity"></div>
         </div>
@@ -224,7 +227,7 @@
           </div>
           <div class="hint">从文件所在目录向外逐层检查，自动跳过纯序号、乱码及通用目录名（如 Season 02、Movies）；命中后先补片名再进行 TMDB 校验与重命名。保存后立即生效。</div>
           <div class="tmdb-actions">
-            <button type="button" class="btn btn-primary" id="btnSaveTitleFallback">保存设置</button>
+            <button type="button" class="btn btn-tinted" id="btnSaveTitleFallback">保存设置</button>
           </div>
         </div>
       </div>
@@ -233,12 +236,13 @@
         <div class="card-head">
           <div>
             <div class="card-title" style="margin-bottom:4px">TMDB 设置</div>
-            <div class="card-sub">提取片名后先在 TMDB 搜索：命中则继续整理（英文名自动换成中文译名），未命中则跳过该文件</div>
+            <div class="card-sub">提取片名后先在 TMDB 搜索：命中才继续整理，未命中则跳过；中文名替换可单独开关</div>
           </div>
           <span class="badge gray" id="tmdbStatusBadge">未配置</span>
         </div>
         <div class="tmdb-form">
-          <label class="switch-row"><span class="switch-label">启用 TMDB 片名校验与中文名替换</span><span class="switch"><input type="checkbox" id="tmdbEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+          <label class="switch-row"><span class="switch-label">启用 TMDB 片名校验<small>命中才继续整理并写入 {{tmdb_id}}，未命中则跳过该文件</small></span><span class="switch"><input type="checkbox" id="tmdbEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+          <label class="switch-row" id="tmdbReplaceRow"><span class="switch-label">启用中文名替换<small>命中后用中文译名替换识别片名；关闭则保留原片名，仍记录 TMDB ID</small></span><span class="switch"><input type="checkbox" id="tmdbReplaceTitle"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
           <div class="form-grid">
             <label class="field tmdb-span-2"><span>TMDB API Key / Read Access Token</span>
               <div class="tmdb-key-row">
@@ -259,7 +263,7 @@
           <div class="tmdb-actions">
             <span class="test-result" id="tmdbTestResult"></span>
             <button type="button" class="btn" id="btnTestTMDB">测试连接</button>
-            <button type="button" class="btn btn-primary" id="btnSaveTMDB">保存设置</button>
+            <button type="button" class="btn btn-tinted" id="btnSaveTMDB">保存设置</button>
           </div>
         </div>
       </div>
@@ -268,9 +272,9 @@
         <div class="card-head">
           <div>
             <div class="card-title" style="margin-bottom:4px">片名搜索预览</div>
-            <div class="card-sub">用当前配置试搜一个片名，确认 TMDB 是否命中以及最终用于归档的中文片名</div>
+            <div class="card-sub">用当前配置试搜一个片名，确认 TMDB 是否命中以及最终用于归档的片名</div>
           </div>
-          <button type="button" class="btn btn-primary" id="btnTMDBSearch">搜索预览</button>
+          <button type="button" class="btn btn-tinted" id="btnTMDBSearch">搜索预览</button>
         </div>
         <div class="form-grid tmdb-preview-grid">
           <label class="field"><span>片名</span><input type="text" id="tmdbQuery" placeholder="例如：Inception 或 沧元图"></label>
@@ -328,11 +332,11 @@
               <label class="field"><span>新密码（留空保持不变）</span><input type="password" id="authNewPass" autocomplete="new-password" placeholder="至少 6 个字符"></label>
               <label class="field"><span>确认新密码</span><input type="password" id="authNewPass2" autocomplete="new-password" placeholder="再次输入新密码"></label>
             </div>
-            <div class="hint">默认账号 admin / admin123，建议尽快修改。密码以 bcrypt 哈希保存在配置文件中；修改密码后其他设备会被退出登录，需用新密码重新登录。</div>
+            <div class="hint">密码以 bcrypt 哈希保存在配置文件中；修改密码后其他设备会被退出登录，需用新密码重新登录。</div>
             <div class="tmdb-actions">
               <button type="button" class="btn" id="btnLogout">退出当前设备</button>
               <div class="spacer"></div>
-              <button type="button" class="btn btn-primary" id="btnSaveAuth">保存登录设置</button>
+              <button type="button" class="btn btn-tinted" id="btnSaveAuth">保存登录设置</button>
             </div>
           </div>
         </div>
@@ -342,20 +346,21 @@
 </div>
 
 <!-- 存储编辑弹窗 -->
-<div class="modal hidden" id="modalStorage">
+<div class="modal hidden" id="modalStorage" role="dialog" aria-modal="true" aria-labelledby="storageModalTitle">
   <div class="modal-box">
+    <button type="button" class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="modal-title" id="storageModalTitle">添加存储</div>
     <div class="form-grid">
       <label class="field"><span>名称</span><input type="text" id="stName"></label>
       <div class="field"><span>类型</span>
         <div class="custom-select" id="stTypeWrap">
-          <button type="button" class="cs-trigger cs-trigger-box" id="stTypeTrigger">
+          <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="stTypeTrigger">
             <span id="stTypeText">本地目录</span><span class="cs-caret">▾</span>
           </button>
-          <div class="cs-panel hidden" id="stTypePanel">
-            <div class="cs-option selected" data-value="local">本地目录</div>
-            <div class="cs-option" data-value="webdav">WebDAV</div>
-            <div class="cs-option" data-value="smb">SMB/CIFS</div>
+          <div class="cs-panel hidden" role="listbox" id="stTypePanel">
+            <div role="option" class="cs-option selected" data-value="local">本地目录</div>
+            <div role="option" class="cs-option" data-value="webdav">WebDAV</div>
+            <div role="option" class="cs-option" data-value="smb">SMB/CIFS</div>
           </div>
           <input type="hidden" id="stType" value="local">
         </div>
@@ -394,21 +399,22 @@
 </div>
 
 <!-- 规则编辑弹窗 -->
-<div class="modal hidden" id="modalRule">
+<div class="modal hidden" id="modalRule" role="dialog" aria-modal="true" aria-labelledby="ruleModalTitle">
   <div class="modal-box modal-task">
     <aside class="task-aside">
+      <div class="task-aside-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
       <div class="task-aside-title">整理任务</div>
-      <div class="task-aside-en">MEDIA ORGANIZE</div>
+      <div class="task-aside-en">目录 · 模板 · 执行方式</div>
     </aside>
     <div class="task-body">
       <div class="task-head">
         <div class="modal-title" id="ruleModalTitle" style="margin:0">修改整理任务</div>
-        <button class="task-close" data-close aria-label="关闭">×</button>
+        <button type="button" class="task-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
 
       <!-- 整理目录（大卡） -->
       <div class="task-source">
-        <div class="task-source-logo">▦</div>
+        <div class="task-source-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
         <div class="task-source-info">
           <div class="task-source-label">整理目录</div>
           <div class="task-source-value" id="ruSourceDirText">全部存储</div>
@@ -425,12 +431,12 @@
         <div class="task-field">
           <div class="task-field-label">操作方式</div>
           <div class="custom-select" id="ruActionWrap">
-            <button type="button" class="cs-trigger" id="ruActionTrigger">
+            <button type="button" class="cs-trigger" aria-haspopup="listbox" aria-expanded="false" id="ruActionTrigger">
               <span id="ruActionText">移动到新目录</span><span class="cs-caret">▾</span>
             </button>
-            <div class="cs-panel hidden" id="ruActionPanel">
-              <div class="cs-option selected" data-value="move">移动到新目录</div>
-              <div class="cs-option" data-value="rename_in_place">原地重命名</div>
+            <div class="cs-panel hidden" role="listbox" id="ruActionPanel">
+              <div role="option" class="cs-option selected" data-value="move">移动到新目录</div>
+              <div role="option" class="cs-option" data-value="rename_in_place">原地重命名</div>
             </div>
             <input type="hidden" id="ruAction" value="move">
           </div>
@@ -446,10 +452,10 @@
         <div class="task-field">
           <div class="task-field-label">文件过滤</div>
           <div class="multi-select" id="extMulti">
-            <button type="button" class="multi-trigger" id="extTrigger">
+            <button type="button" class="multi-trigger" id="extTrigger" aria-expanded="false" aria-controls="extPanel">
               <span id="extTriggerText">全部格式</span><span class="caret">▾</span>
             </button>
-            <div class="multi-panel hidden" id="extPanel">
+            <div class="multi-panel hidden" id="extPanel" role="group" aria-label="文件扩展名筛选">
               <div class="multi-panel-head">
                 <button type="button" class="multi-action" data-ext-all>全选</button>
                 <button type="button" class="multi-action" data-ext-none>全部（清空）</button>
@@ -460,17 +466,11 @@
         </div>
         <div class="task-field span-2">
           <div class="task-field-label">媒体类型（AI 自动识别，可按需限定）</div>
-          <div class="custom-select" id="ruMediaTypeWrap">
-            <button type="button" class="cs-trigger" id="ruMediaTypeTrigger">
-              <span id="ruMediaTypeText">自动识别 · 电影/剧集</span><span class="cs-caret">▾</span>
-            </button>
-            <div class="cs-panel hidden" id="ruMediaTypePanel">
-              <div class="cs-option selected" data-value="">自动识别 · 电影/剧集</div>
-              <div class="cs-option" data-value="movie">仅电影</div>
-              <div class="cs-option" data-value="episode">仅剧集</div>
-            </div>
-            <input type="hidden" id="ruMediaType" value="">
-          </div>
+          <select id="ruMediaType" class="seg-select" aria-label="媒体类型">
+            <option value="" data-seg-label="自动识别">自动识别 · 电影/剧集</option>
+            <option value="movie" data-seg-label="仅电影">仅电影</option>
+            <option value="episode" data-seg-label="仅剧集">仅剧集</option>
+          </select>
         </div>
       </div>
 
@@ -518,8 +518,9 @@
 </div>
 
 <!-- 定时任务编辑弹窗 -->
-<div class="modal hidden" id="modalSchedule">
+<div class="modal hidden" id="modalSchedule" role="dialog" aria-modal="true" aria-labelledby="scheduleModalTitle">
   <div class="modal-box sched-modal-box">
+    <button type="button" class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="modal-title" id="scheduleModalTitle">新建定时任务</div>
     <label class="field"><span>任务名称（可选，留空显示关联规则名）</span>
       <input type="text" id="schName" maxlength="40" placeholder="如：夜间整理电影">
@@ -527,10 +528,10 @@
     <div class="field">
       <span>整理规则（必选，一个定时任务只执行一条规则）</span>
       <div class="custom-select" id="schRuleWrap">
-        <button type="button" class="cs-trigger cs-trigger-box" id="schRuleTrigger">
+        <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="schRuleTrigger">
           <span id="schRuleText">选择整理规则</span><span class="cs-caret">▾</span>
         </button>
-        <div class="cs-panel hidden" id="schRulePanel"></div>
+        <div class="cs-panel hidden" role="listbox" id="schRulePanel"></div>
         <input type="hidden" id="schRule" value="">
       </div>
     </div>
@@ -538,9 +539,9 @@
 
     <div class="field sched-trigger-field">
       <span>触发方式</span>
-      <div class="trigger-tabs" id="schTriggerTabs" role="tablist">
-        <button type="button" class="trigger-tab active" data-trigger="daily">每天定时触发</button>
-        <button type="button" class="trigger-tab" data-trigger="interval">间隔触发</button>
+      <div class="trigger-tabs" id="schTriggerTabs" role="tablist" aria-label="触发方式">
+        <button type="button" class="trigger-tab active" role="tab" aria-selected="true" data-trigger="daily">每天定时触发</button>
+        <button type="button" class="trigger-tab" role="tab" aria-selected="false" data-trigger="interval">间隔触发</button>
       </div>
       <input type="hidden" id="schTriggerType" value="daily">
     </div>
@@ -569,8 +570,8 @@
   <div class="time-sheet" role="dialog" aria-modal="true" aria-labelledby="timePickerTitle">
     <div class="time-sheet-title" id="timePickerTitle">每天执行时间</div>
     <div class="time-wheels">
-      <div class="time-wheel-col" id="wheelHours" aria-label="小时"></div>
-      <div class="time-wheel-col" id="wheelMinutes" aria-label="分钟"></div>
+      <div class="time-wheel-col" id="wheelHours" role="listbox" tabindex="0" aria-label="小时"></div>
+      <div class="time-wheel-col" id="wheelMinutes" role="listbox" tabindex="0" aria-label="分钟"></div>
       <div class="time-wheel-band"></div>
     </div>
     <div class="time-wheels-units"><span>时</span><span>分</span></div>
@@ -583,16 +584,17 @@
 </div>
 
 <!-- 文件夹选择弹窗 -->
-<div class="modal hidden" id="modalPicker">
+<div class="modal hidden" id="modalPicker" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
   <div class="modal-box modal-box-lg">
+    <button type="button" class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="modal-title" id="pickerTitle">选择整理目录</div>
     <div class="form-grid" style="grid-template-columns: 200px 1fr">
       <div class="field"><span>存储</span>
         <div class="custom-select" id="pickStorageWrap">
-          <button type="button" class="cs-trigger cs-trigger-box" id="pickStorageTrigger">
+          <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="pickStorageTrigger">
             <span id="pickStorageText">选择存储</span><span class="cs-caret">▾</span>
           </button>
-          <div class="cs-panel hidden" id="pickStoragePanel"></div>
+          <div class="cs-panel hidden" role="listbox" id="pickStoragePanel"></div>
           <input type="hidden" id="pickStorage" value="">
         </div>
       </div>
@@ -610,14 +612,14 @@
 </div>
 
 <!-- 任务日志弹窗 -->
-<div class="modal hidden" id="modalRuleLog">
+<div class="modal hidden" id="modalRuleLog" role="dialog" aria-modal="true" aria-labelledby="ruleLogTitle">
   <div class="modal-box rule-log-box">
     <div class="rule-log-head">
       <div class="rule-log-title-wrap">
         <span class="rule-log-title" id="ruleLogTitle">任务日志</span>
         <span class="rule-log-badge idle" id="ruleLogBadge">已启用</span>
       </div>
-      <button type="button" class="rule-log-close" id="btnRuleLogClose" title="关闭">✕</button>
+      <button type="button" class="rule-log-close" id="btnRuleLogClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="rule-log-meta">
       <span id="ruleLogStat">0 项 · 改0 · 移0 · 失0</span>
@@ -627,14 +629,14 @@
   </div>
 </div>
 
-<div class="modal hidden" id="modalRulePreview">
+<div class="modal hidden" id="modalRulePreview" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
   <div class="modal-box pv-box">
     <div class="pv-head">
       <div class="pv-title-wrap">
-        <span class="pv-title">整理计划预览</span>
+        <span class="pv-title" id="pvTitle">整理计划预览</span>
         <span class="pv-count" id="pvCount">· 0 项整理</span>
       </div>
-      <button type="button" class="pv-close" id="btnPvClose" title="关闭">✕</button>
+      <button type="button" class="pv-close" id="btnPvClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="pv-tabs">
       <div class="pv-tab active">待整理 <span class="pv-tab-num" id="pvTabNum">0</span></div>
@@ -653,9 +655,10 @@
 </div>
 
 <!-- 修改识别出的片名弹窗 -->
-<div class="modal hidden" id="modalTitleEdit">
+<div class="modal hidden" id="modalTitleEdit" role="dialog" aria-modal="true" aria-labelledby="teTitleHeading">
   <div class="modal-box te-box">
-    <div class="modal-title">修改识别出的片名</div>
+    <button type="button" class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="modal-title" id="teTitleHeading">修改识别出的片名</div>
     <div class="te-source" id="teSource"></div>
     <label class="field">
       <span>片名（手动填写后优先用于 TMDB 搜索与整理命名，不再使用自动识别结果）</span>
@@ -671,8 +674,9 @@
   </div>
 </div>
 
-<div class="modal hidden" id="modalConfirm">
+<div class="modal hidden" id="modalConfirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
   <div class="modal-box confirm-box">
+    <button type="button" class="modal-close" id="btnConfirmClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="modal-title" id="confirmTitle">确认操作</div>
     <div class="confirm-msg" id="confirmMsg"></div>
     <div class="modal-actions">
@@ -684,24 +688,23 @@
 </div>
 
 <!-- 登录页 -->
-<div class="login-overlay hidden" id="loginOverlay">
+<div class="login-overlay hidden" id="loginOverlay" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
   <div class="login-card">
     <div class="login-brand">
-      <div class="brand-icon">▦</div>
+      <div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
       <div>
-        <div class="login-title">MediaSorter</div>
+        <div class="login-title" id="loginTitle">MediaSorter</div>
         <div class="login-sub">登录后进入影视整理控制台</div>
       </div>
     </div>
     <label class="field"><span>账号</span><input type="text" id="loginUser" autocomplete="username" placeholder="admin"></label>
     <label class="field"><span>密码</span><input type="password" id="loginPass" autocomplete="current-password" placeholder="输入登录密码"></label>
-    <div class="login-error hidden" id="loginError"></div>
+    <div class="login-error hidden" id="loginError" role="alert"></div>
     <button type="button" class="btn btn-primary login-btn" id="btnLogin">登 录</button>
-    <div class="login-default">默认账号：admin / admin123</div>
   </div>
 </div>
 
-<div class="toast hidden" id="toast"></div>
+<div class="toast hidden" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 <script src="app.js"></script>
 </body>
 </html>

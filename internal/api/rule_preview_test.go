@@ -27,7 +27,7 @@ func TestRulePreviewPlanReadOnly(t *testing.T) {
 	}
 	if err := env.cfgStore.Update(func(c *config.Config) {
 		c.Rules = []config.Rule{rule}
-		c.TMDB = config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"}
+		c.TMDB = config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRulePreviewWithDuplicateGroup(t *testing.T) {
 	}
 	if err := env.cfgStore.Update(func(c *config.Config) {
 		c.Rules = []config.Rule{rule}
-		c.TMDB = config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"}
+		c.TMDB = config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestRulePreviewTitleOverride(t *testing.T) {
 	}
 	if err := env.cfgStore.Update(func(c *config.Config) {
 		c.Rules = []config.Rule{rule}
-		c.TMDB = config.TMDBConfig{Enabled: true, APIKey: "v3key", Language: "zh-CN"}
+		c.TMDB = config.TMDBConfig{Enabled: true, ReplaceTitle: true, APIKey: "v3key", Language: "zh-CN"}
 	}); err != nil {
 		t.Fatal(err)
 	}

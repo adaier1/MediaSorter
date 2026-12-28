@@ -198,6 +198,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"ai_ready":           ai.Ready(),
 		"ai_engine":          aiEngineName(),
 		"tmdb_enabled":       cfg.TMDB.Effective(),
+		"tmdb_replace_title": cfg.TMDB.Effective() && cfg.TMDB.ReplaceTitle,
 		"dir_title_fallback": cfg.TitleFallback.IsEnabled(),
 		"dir_title_levels":   cfg.TitleFallback.Levels(),
 		"scheduled":          enabled,
@@ -454,11 +455,12 @@ func tmdbView(cfg config.TMDBConfig) map[string]any {
 		status = "已配置 API Key（未启用）"
 	}
 	return map[string]any{
-		"enabled":     cfg.Enabled,
-		"api_key":     cfg.MaskedAPIKey(),
-		"api_key_set": cfg.APIKey != "",
-		"language":    cfg.Language,
-		"status":      status,
+		"enabled":       cfg.Enabled,
+		"replace_title": cfg.ReplaceTitle,
+		"api_key":       cfg.MaskedAPIKey(),
+		"api_key_set":   cfg.APIKey != "",
+		"language":      cfg.Language,
+		"status":        status,
 	}
 }
 
@@ -482,7 +484,7 @@ func (s *Server) tmdbClientFor(cfg config.Config) *tmdb.Client {
 	return s.tmdbClient
 }
 
-// titleResolverFor 构造「先查 TMDB、命中才继续、英文名替换为中文名」的片名校验回调。
+// titleResolverFor 构造「先查 TMDB、命中才继续；可选将识别片名替换为译名」的片名校验回调。
 // 扫描与预览共用同一套逻辑，避免两者行为不一致。
 func (s *Server) titleResolverFor(cfg config.Config, logWarn bool) func(context.Context, *ai.MediaInfo) (bool, string) {
 	if !cfg.TMDB.Enabled {
@@ -490,7 +492,7 @@ func (s *Server) titleResolverFor(cfg config.Config, logWarn bool) func(context.
 	}
 	if strings.TrimSpace(cfg.TMDB.APIKey) == "" {
 		if logWarn {
-			s.engine.AddSystemLog("warning", "已启用 TMDB 校验，但尚未在「TMDB 设置」中填写 API Key，本次跳过 TMDB 校验")
+			s.engine.AddSystemLog("warning", "已启用 TMDB 片名校验，但尚未在「TMDB 设置」中填写 API Key，本次跳过 TMDB 校验")
 		}
 		return nil
 	}
@@ -503,7 +505,7 @@ func (s *Server) titleResolverFor(cfg config.Config, logWarn bool) func(context.
 		if !res.Found {
 			return false, res.Reason
 		}
-		if res.Title != "" && res.Title != info.Title && !info.ManualTitle {
+		if cfg.TMDB.ReplaceTitle && res.Title != "" && res.Title != info.Title && !info.ManualTitle {
 			info.OriginalTitle = info.Title
 			info.Title = res.Title
 		}
@@ -530,9 +532,10 @@ func (s *Server) handleTMDB(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, tmdbView(s.cfg.Get().TMDB))
 	case http.MethodPut:
 		var body struct {
-			Enabled  *bool   `json:"enabled"`
-			APIKey   *string `json:"api_key"`
-			Language *string `json:"language"`
+			Enabled      *bool   `json:"enabled"`
+			ReplaceTitle *bool   `json:"replace_title"`
+			APIKey       *string `json:"api_key"`
+			Language     *string `json:"language"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			writeErr(w, 400, err.Error())
@@ -543,6 +546,9 @@ func (s *Server) handleTMDB(w http.ResponseWriter, r *http.Request) {
 			updated = c.TMDB
 			if body.Enabled != nil {
 				updated.Enabled = *body.Enabled
+			}
+			if body.ReplaceTitle != nil {
+				updated.ReplaceTitle = *body.ReplaceTitle
 			}
 			if body.APIKey != nil {
 				key := strings.TrimSpace(*body.APIKey)
@@ -570,7 +576,7 @@ func (s *Server) handleTMDB(w http.ResponseWriter, r *http.Request) {
 		s.tmdbMu.Lock()
 		s.tmdbClient = nil
 		s.tmdbMu.Unlock()
-		s.engine.AddSystemLog("info", fmt.Sprintf("更新 TMDB 设置：校验=%v，中文语言=%s", updated.Enabled, updated.Language))
+		s.engine.AddSystemLog("info", fmt.Sprintf("更新 TMDB 设置：片名校验=%v，中文名替换=%v，中文语言=%s", updated.Enabled, updated.ReplaceTitle, updated.Language))
 		writeJSON(w, 200, tmdbView(updated))
 	default:
 		writeErr(w, 405, "method not allowed")
@@ -1331,7 +1337,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			s.tmdbMu.Lock()
 			s.tmdbClient = nil
 			s.tmdbMu.Unlock()
-			s.engine.AddSystemLog("info", fmt.Sprintf("更新 TMDB 设置：校验=%v，中文语言=%s", patch.TMDB.Enabled, patch.TMDB.Language))
+			s.engine.AddSystemLog("info", fmt.Sprintf("更新 TMDB 设置：片名校验=%v，中文名替换=%v，中文语言=%s", patch.TMDB.Enabled, patch.TMDB.ReplaceTitle, patch.TMDB.Language))
 		}
 		if patch.TitleFallback != nil {
 			s.engine.AddSystemLog("info", fmt.Sprintf("更新目录名补片名规则：启用=%v，最多向上读取 %d 层", patch.TitleFallback.IsEnabled(), patch.TitleFallback.Levels()))

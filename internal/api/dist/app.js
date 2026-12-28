@@ -6,22 +6,42 @@
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
   // ---------- API ----------
+  // 记录最近一次点击的按钮，在请求期间给出即时加载反馈
+  let activeBtn = null;
+  let activeBtnAt = 0;
+  let pendingBtnRequests = 0;
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn');
+    activeBtn = btn && !btn.disabled ? btn : null;
+    activeBtnAt = activeBtn ? Date.now() : 0;
+  }, true);
+
   async function api(path, opts = {}) {
-    const res = await fetch('/api' + path, {
-      method: opts.method || 'GET',
-      headers: { 'Content-Type': 'application/json' },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401 && path !== '/auth/status') showLogin();
-    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
-    return data;
+    const btn = activeBtn && activeBtn.isConnected && Date.now() - activeBtnAt < 250 ? activeBtn : null;
+    if (btn) { btn.classList.add('is-loading'); pendingBtnRequests++; }
+    try {
+      const res = await fetch('/api' + path, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && path !== '/auth/status') showLogin();
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    } finally {
+      if (btn) {
+        pendingBtnRequests = Math.max(0, pendingBtnRequests - 1);
+        if (!pendingBtnRequests) btn.classList.remove('is-loading');
+      }
+    }
   }
 
   function toast(msg, ok = true) {
     const t = $('#toast');
     t.textContent = msg;
     t.className = 'toast ' + (ok ? 'ok' : 'err');
+    t.setAttribute('role', ok ? 'status' : 'alert');
     t.classList.remove('hidden');
     clearTimeout(t._timer);
     t._timer = setTimeout(() => t.classList.add('hidden'), 2600);
@@ -35,12 +55,15 @@
       $('#confirmMsg').textContent = msg;
       $('#btnConfirmYes').textContent = o.okText || '确定';
       const done = (v) => {
+        $('#modalConfirm')._onCancel = null;
         $('#modalConfirm').classList.add('hidden');
         resolve(v);
       };
       $('#btnConfirmYes').onclick = () => done(true);
       $('#btnConfirmNo').onclick = () => done(false);
+      $('#btnConfirmClose').onclick = () => done(false);
       $('#modalConfirm').onclick = (e) => { if (e.target.id === 'modalConfirm') done(false); };
+      $('#modalConfirm')._onCancel = () => done(false);
       $('#modalConfirm').classList.remove('hidden');
       $('#btnConfirmNo').focus();
     });
@@ -68,14 +91,22 @@
     $$('.view').forEach((v) => v.classList.add('hidden'));
     const el = $('#view-' + name);
     if (el) el.classList.remove('hidden');
-    $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === name));
+    $$('.nav-item').forEach((n) => {
+      const active = n.dataset.view === name;
+      n.classList.toggle('active', active);
+      if (active) n.setAttribute('aria-current', 'page');
+      else n.removeAttribute('aria-current');
+    });
     const m = viewMeta[name] || { title: name, crumb: name, sub: '' };
     $('#viewTitle').textContent = m.title;
     $('#viewCrumb').textContent = m.crumb;
     $('#viewSub').textContent = m.sub;
     refreshView(name);
   }
-  $$('[data-view]').forEach((n) => n.addEventListener('click', () => switchView(n.dataset.view)));
+  $$('[data-view]').forEach((n) => n.addEventListener('click', (e) => {
+    if (n.tagName === 'A') e.preventDefault();
+    switchView(n.dataset.view);
+  }));
 
   function refreshView(name) {
     switch (name) {
@@ -265,6 +296,121 @@
     const m = b.closest('.modal');
     if (m) m.classList.add('hidden');
   }));
+
+  // ---------- 无障碍：弹窗焦点管理 / Esc / 键盘陷阱 ----------
+  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const visibleModals = () => $$('.modal:not(.hidden)');
+  const focusablesIn = (root) => $$(FOCUSABLE, root).filter((el) => el.getClientRects().length);
+
+  function closeTopModal() {
+    const open = visibleModals();
+    const top = open[open.length - 1];
+    if (!top) return;
+    if (typeof top._onCancel === 'function') { top._onCancel(); return; }
+    if (top.id === 'modalSchedule') editingSchedule = null;
+    top.classList.add('hidden');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const open = visibleModals();
+    if (!open.length) return;
+    const top = open[open.length - 1];
+    if (e.key === 'Escape') {
+      const panel = $$('.cs-panel:not(.hidden), .multi-panel:not(.hidden)').pop();
+      if (panel) {
+        e.preventDefault(); e.stopPropagation();
+        panel.classList.add('hidden');
+        const trigger = panel.closest('.custom-select, .multi-select')?.querySelector('.cs-trigger, .multi-trigger');
+        if (trigger) trigger.focus();
+        return;
+      }
+      e.preventDefault(); e.stopPropagation();
+      if (top.id === 'modalTimePicker') closeTimePicker();
+      else closeTopModal();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const list = focusablesIn(top);
+      if (!list.length) return;
+      const first = list[0], last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!top.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  const modalObserver = new MutationObserver((muts) => {
+    const changed = muts.filter((m) => m.target.classList && m.target.classList.contains('modal'));
+    if (!changed.length) return;
+    document.body.classList.toggle('modal-open', visibleModals().length > 0);
+    changed.forEach((m) => {
+      const t = m.target;
+      if (t.classList.contains('hidden')) {
+        if (t._prevFocus && typeof t._prevFocus.focus === 'function') t._prevFocus.focus();
+        t._prevFocus = null;
+      } else if (!t._prevFocus) {
+        t._prevFocus = document.activeElement;
+        setTimeout(() => {
+          const box = t.querySelector('.modal-box, .time-sheet');
+          const list = box ? focusablesIn(box) : [];
+          const target = list.find((el) => el.id === 'btnConfirmNo')
+            || list.find((el) => el.classList.contains('modal-close'))
+            || list[0] || box;
+          if (target && typeof target.focus === 'function') target.focus();
+        }, 0);
+      }
+    });
+  });
+  modalObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+  // ---------- 无障碍：自定义下拉 ARIA 与键盘操作 ----------
+  function syncCsAria(ws) {
+    const trigger = ws.querySelector('.cs-trigger');
+    const panel = ws.querySelector('.cs-panel');
+    if (!trigger || !panel) return;
+    trigger.setAttribute('aria-expanded', String(!panel.classList.contains('hidden')));
+    panel.querySelectorAll('.cs-option').forEach((o) => {
+      o.setAttribute('role', 'option');
+      o.setAttribute('tabindex', '-1');
+      o.setAttribute('aria-selected', String(o.classList.contains('selected')));
+    });
+  }
+  const csObserver = new MutationObserver((muts) => {
+    const seen = new Set();
+    muts.forEach((m) => {
+      const ws = m.target.closest ? m.target.closest('.custom-select') : null;
+      if (ws && !seen.has(ws)) { seen.add(ws); syncCsAria(ws); }
+    });
+  });
+  $$('.custom-select').forEach((ws) => {
+    const trigger = ws.querySelector('.cs-trigger');
+    const panel = ws.querySelector('.cs-panel');
+    if (!trigger || !panel) return;
+    syncCsAria(ws);
+    csObserver.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    trigger.addEventListener('keydown', (e) => {
+      if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault(); e.stopPropagation();
+        $$('.cs-panel').forEach((p) => p.classList.add('hidden'));
+        panel.classList.remove('hidden');
+        syncCsAria(ws);
+        const first = panel.querySelector('.cs-option.selected') || panel.querySelector('.cs-option');
+        if (first) first.focus();
+      }
+    });
+    panel.addEventListener('keydown', (e) => {
+      const opts = Array.from(panel.querySelectorAll('.cs-option'));
+      const idx = opts.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        const next = Math.max(0, Math.min(opts.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+        if (opts[next]) opts[next].focus();
+      } else if ((e.key === 'Enter' || e.key === ' ') && idx >= 0) {
+        e.preventDefault(); e.stopPropagation();
+        opts[idx].click();
+      }
+    });
+  });
 
   function collectStorage() {
     const t = $('#stType').value;
@@ -460,11 +606,11 @@
           <td>${statusHtml}</td>
           <td>
             <div class="rule-ops">
-              <button class="rule-op" data-run="${esc(r.id)}" title="按此规则扫描整理">${ruleIcons.play}</button>
-              <button class="rule-op" data-preview="${esc(r.id)}" title="预览整理计划">${ruleIcons.eye}</button>
-              <button class="rule-op" data-info="${esc(r.id)}" title="查看详情">${ruleIcons.info}</button>
-              <button class="rule-op" data-edit="${esc(r.id)}" title="编辑">${ruleIcons.edit}</button>
-              <button class="rule-op danger" data-del="${esc(r.id)}" title="删除">${ruleIcons.del}</button>
+              <button type="button" class="rule-op" data-run="${esc(r.id)}" title="按此规则扫描整理">${ruleIcons.play}</button>
+              <button type="button" class="rule-op" data-preview="${esc(r.id)}" title="预览整理计划">${ruleIcons.eye}</button>
+              <button type="button" class="rule-op" data-info="${esc(r.id)}" title="查看详情">${ruleIcons.info}</button>
+              <button type="button" class="rule-op" data-edit="${esc(r.id)}" title="编辑">${ruleIcons.edit}</button>
+              <button type="button" class="rule-op danger" data-del="${esc(r.id)}" title="删除">${ruleIcons.del}</button>
             </div>
           </td>
         </tr>`;
@@ -564,7 +710,7 @@
       html += '<div class="pv-empty">没有符合该规则的文件，或 TMDB 校验未命中</div>';
     }
     for (const g of groups.values()) {
-      html += `<div class="pv-group"><div class="pv-group-head">
+      html += `<div class="pv-group"><div class="pv-group-head" role="button" tabindex="0" aria-expanded="true">
         <span class="pv-caret">▾</span><span class="pv-group-name">${esc(g.name)}</span>
         <span class="spacer"></span>
         ${g.tmdbId ? `<span class="pv-tmdb">tmdb-${g.tmdbId}</span>` : ''}
@@ -586,7 +732,7 @@
             <div class="pv-item-sub">${sub.join('<span class="pv-dot">·</span>')}</div>
           </div>
           <div class="pv-item-ops">
-            <button type="button" class="pv-op" data-pv-edit="${esc(it.source)}" title="修改识别出的片名">${ruleIcons.edit}</button>
+            <button type="button" class="pv-op" data-pv-edit="${esc(it.source)}" title="修改识别出的片名" aria-label="修改识别出的片名">${ruleIcons.edit}</button>
           </div>
         </div>`;
       }
@@ -594,7 +740,14 @@
     }
     $('#pvBody').innerHTML = html;
     $('#pvBody').querySelectorAll('.pv-group-head').forEach((head) => {
-      head.addEventListener('click', () => head.closest('.pv-group').classList.toggle('collapsed'));
+      const toggle = () => {
+        const collapsed = head.closest('.pv-group').classList.toggle('collapsed');
+        head.setAttribute('aria-expanded', String(!collapsed));
+      };
+      head.addEventListener('click', toggle);
+      head.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+      });
     });
     $('#pvBody').querySelectorAll('[data-pv-edit]').forEach((b) => b.addEventListener('click', () => {
       const it = ((previewCtx.result && previewCtx.result.items) || []).find((x) => x.source === b.dataset.pvEdit);
@@ -764,10 +917,22 @@
   }
   $('#extTrigger').addEventListener('click', (e) => {
     e.stopPropagation();
-    $('#extPanel').classList.toggle('hidden');
+    const hidden = $('#extPanel').classList.toggle('hidden');
+    $('#extTrigger').setAttribute('aria-expanded', String(!hidden));
+  });
+  $('#extTrigger').addEventListener('keydown', (e) => {
+    if (['Enter', ' ', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      $('#extPanel').classList.remove('hidden');
+      $('#extTrigger').setAttribute('aria-expanded', 'true');
+      $('#extOptions input')?.focus();
+    }
   });
   document.addEventListener('click', (e) => {
-    if (!$('#extMulti').contains(e.target)) $('#extPanel').classList.add('hidden');
+    if (!$('#extMulti').contains(e.target)) {
+      $('#extPanel').classList.add('hidden');
+      $('#extTrigger').setAttribute('aria-expanded', 'false');
+    }
     if (!$('#ruActionWrap').contains(e.target)) $('#ruActionPanel').classList.add('hidden');
     if (!$('#ruMediaTypeWrap').contains(e.target)) $('#ruMediaTypePanel').classList.add('hidden');
     if (!$('#pickStorageWrap').contains(e.target)) $('#pickStoragePanel').classList.add('hidden');
@@ -819,10 +984,6 @@
   function setMediaType(v) {
     const val = ['movie', 'episode'].includes(v) ? v : '';
     $('#ruMediaType').value = val;
-    const opt = $('#ruMediaTypePanel').querySelector(`[data-value="${val}"]`);
-    $('#ruMediaTypeText').textContent = opt ? opt.textContent : '自动识别 · 电影/剧集';
-    $('#ruMediaTypePanel').querySelectorAll('.cs-option').forEach((o) =>
-      o.classList.toggle('selected', o.dataset.value === val));
     // 仅电影时隐藏剧集模板，仅剧集时隐藏电影模板；自动识别时两者都显示
     const showMovie = val !== 'episode';
     const showEpisode = val !== 'movie';
@@ -963,16 +1124,7 @@
     setAction(o.dataset.value);
     $('#ruActionPanel').classList.add('hidden');
   }));
-  $('#ruMediaTypeTrigger').addEventListener('click', (e) => {
-    e.stopPropagation();
-    const willShow = $('#ruMediaTypePanel').classList.contains('hidden');
-    $$('.cs-panel').forEach((p) => p.classList.add('hidden'));
-    $('#ruMediaTypePanel').classList.toggle('hidden', !willShow);
-  });
-  $('#ruMediaTypePanel').querySelectorAll('.cs-option').forEach((o) => o.addEventListener('click', () => {
-    setMediaType(o.dataset.value);
-    $('#ruMediaTypePanel').classList.add('hidden');
-  }));
+  $('#ruMediaType').addEventListener('change', () => setMediaType($('#ruMediaType').value));
 
   // ---------- 文件夹选择器 ----------
   let pickerStorage = null;
@@ -1072,16 +1224,24 @@
       const dirs = (entries || []).filter((e) => e.is_dir)
         .map((e) => ({ ...e, path: normalizePickerPath(e.path) }));
       let html = '';
+      const icoFolder = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+      const icoUp = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg>';
       if (pickerPath !== '/') {
         const parent = pickerPath.split('/').slice(0, -1).join('/') || '/';
-        html += `<div class="picker-item picker-up" data-path="${esc(parent)}"><span class="pico">↩</span><span class="pname">… 上一级</span></div>`;
+        html += `<div class="picker-item picker-up" role="button" tabindex="0" data-path="${esc(parent)}"><span class="pico">${icoUp}</span><span class="pname">… 上一级</span></div>`;
       }
       html += dirs.map((e) =>
-        `<div class="picker-item isdir" data-path="${esc(e.path)}"><span class="pico">📁</span><span class="pname">${esc(e.name)}</span></div>`
+        `<div class="picker-item isdir" role="button" tabindex="0" data-path="${esc(e.path)}"><span class="pico">${icoFolder}</span><span class="pname">${esc(e.name)}</span></div>`
       ).join('');
       if (!dirs.length && pickerPath === '/') html = '<div class="picker-empty">此目录下没有子文件夹</div>';
       list.innerHTML = html;
-      list.querySelectorAll('[data-path]').forEach((item) => item.addEventListener('click', () => browsePicker(item.dataset.path)));
+      list.querySelectorAll('[data-path]').forEach((item) => {
+        const open = () => browsePicker(item.dataset.path);
+        item.addEventListener('click', open);
+        item.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+        });
+      });
       return true;
     } catch (e) {
       $('#pickList').innerHTML = '<div class="picker-empty">加载失败：' + esc(e.message) + '</div>';
@@ -1115,13 +1275,13 @@
       await ensureStorageCache();
       const el = $('#dupGroups');
       if (!groups || !groups.length) {
-        el.innerHTML = '<div style="color:var(--text2)">暂无重名分组（先执行一次扫描）</div>';
+        el.innerHTML = '<div style="color:var(--text-2)">暂无重名分组（先执行一次扫描）</div>';
         return;
       }
       el.innerHTML = groups.map((g) => `
         <div class="dup-group">
           <div class="key">${esc(g.key)}</div>
-          ${g.files.map((f) => `<div class="file">📄 ${esc(formatPathInline(f.storage_id + ':' + f.path))} · ${(f.size / 1048576).toFixed(1)}MB</div>`).join('')}
+          ${g.files.map((f) => `<div class="file"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>${esc(formatPathInline(f.storage_id + ':' + f.path))} · ${(f.size / 1048576).toFixed(1)}MB</div>`).join('')}
         </div>`).join('');
     } catch (e) { /* 忽略 */ }
   }
@@ -1151,6 +1311,7 @@
   function pollRuleRun(ruleId, ruleName) {
     let ticks = 0;
     const iv = setInterval(async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const st = await api('/status');
         ruleStatus = st.rule_status || {};
@@ -1211,8 +1372,11 @@
   function renderScheduleTimeCard() {
     const isInterval = scheduleDraft.triggerType === 'interval';
     $('#schTriggerType').value = scheduleDraft.triggerType;
-    $$('#schTriggerTabs .trigger-tab').forEach((b) =>
-      b.classList.toggle('active', b.dataset.trigger === scheduleDraft.triggerType));
+    $$('#schTriggerTabs .trigger-tab').forEach((b) => {
+      const active = b.dataset.trigger === scheduleDraft.triggerType;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
     if (isInterval) {
       const mins = scheduleDraft.intervalMinutes;
       $('#schTimeLabel').textContent = '间隔时长（时 : 分）';
@@ -1318,9 +1482,9 @@
           <td><span class="sched-time${last ? '' : ' empty'}">${esc(last || '—')}</span></td>
           <td>
             <div class="rule-ops">
-              <button class="rule-op" data-sch-run="${esc(s.id)}" title="立即运行一次">${ruleIcons.play}</button>
-              <button class="rule-op" data-sch-edit="${esc(s.id)}" title="编辑">${ruleIcons.edit}</button>
-              <button class="rule-op danger" data-sch-del="${esc(s.id)}" title="删除">${ruleIcons.del}</button>
+              <button type="button" class="rule-op" data-sch-run="${esc(s.id)}" title="立即运行一次">${ruleIcons.play}</button>
+              <button type="button" class="rule-op" data-sch-edit="${esc(s.id)}" title="编辑">${ruleIcons.edit}</button>
+              <button type="button" class="rule-op danger" data-sch-del="${esc(s.id)}" title="删除">${ruleIcons.del}</button>
             </div>
           </td>
         </tr>`;
@@ -1393,7 +1557,19 @@
   }));
 
   function markWheelActive(el, index) {
-    el.querySelectorAll('.time-wheel-item').forEach((it, i) => it.classList.toggle('is-active', i === index));
+    el.querySelectorAll('.time-wheel-item').forEach((it, i) => {
+      it.classList.toggle('is-active', i === index);
+      it.setAttribute('aria-selected', String(i === index));
+    });
+  }
+  function setWheelValue(which, val) {
+    const el = which === 'hour' ? $('#wheelHours') : $('#wheelMinutes');
+    const v = Math.max(0, Math.min(el.children.length - 1, val));
+    if (which === 'hour') timePickerState.hour = v;
+    else timePickerState.minute = v;
+    markWheelActive(el, v);
+    el.scrollTo({ top: v * TIME_ITEM_HEIGHT, behavior: 'smooth' });
+    $('#timePickerError').classList.add('hidden');
   }
   function syncWheel(which) {
     const el = which === 'hour' ? $('#wheelHours') : $('#wheelMinutes');
@@ -1408,23 +1584,28 @@
     const hEl = $('#wheelHours');
     const mEl = $('#wheelMinutes');
     hEl.innerHTML = Array.from({ length: 24 }, (_, i) =>
-      `<div class="time-wheel-item" data-value="${i}">${pad2(i)}</div>`).join('');
+      `<div class="time-wheel-item" role="option" data-value="${i}">${pad2(i)}</div>`).join('');
     mEl.innerHTML = Array.from({ length: 60 }, (_, i) =>
-      `<div class="time-wheel-item" data-value="${i}">${pad2(i)}</div>`).join('');
+      `<div class="time-wheel-item" role="option" data-value="${i}">${pad2(i)}</div>`).join('');
     hEl.addEventListener('scroll', () => syncWheel('hour'));
     mEl.addEventListener('scroll', () => syncWheel('minute'));
     const onPick = (which) => (e) => {
       const item = e.target.closest('.time-wheel-item');
       if (!item) return;
-      const el = which === 'hour' ? hEl : mEl;
-      const val = Number(item.dataset.value);
-      if (which === 'hour') timePickerState.hour = val;
-      else timePickerState.minute = val;
-      markWheelActive(el, val);
-      el.scrollTo({ top: val * TIME_ITEM_HEIGHT, behavior: 'smooth' });
+      setWheelValue(which, Number(item.dataset.value));
     };
     hEl.addEventListener('click', onPick('hour'));
     mEl.addEventListener('click', onPick('minute'));
+    const onKey = (which) => (e) => {
+      if (!['ArrowUp', 'ArrowDown', 'Enter', ' '].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      const cur = which === 'hour' ? timePickerState.hour : timePickerState.minute;
+      if (e.key === 'ArrowUp') setWheelValue(which, cur - 1);
+      else if (e.key === 'ArrowDown') setWheelValue(which, cur + 1);
+      else confirmTimePicker();
+    };
+    hEl.addEventListener('keydown', onKey('hour'));
+    mEl.addEventListener('keydown', onKey('minute'));
   }
   function openTimePicker() {
     const mode = scheduleDraft.triggerType;
@@ -1642,19 +1823,32 @@
     const badge = $('#tmdbStatusBadge');
     const ready = !!cfg.enabled && !!cfg.api_key_set;
     badge.className = 'badge ' + (ready ? 'green' : (cfg.api_key_set ? 'blue' : 'gray'));
-    badge.textContent = ready ? '已启用' : (cfg.api_key_set ? '已配置 · 未启用' : '未配置 API Key');
+    badge.textContent = ready
+      ? (cfg.replace_title === false ? '已启用 · 保留原片名' : '已启用')
+      : (cfg.api_key_set ? '已配置 · 未启用' : '未配置 API Key');
   }
   function setTMDBTestResult(text, ok) {
     const el = $('#tmdbTestResult');
     el.textContent = text || '';
     el.className = 'test-result' + (ok === true ? ' ok' : ok === false ? ' err' : '');
   }
+  function syncTMDBSwitchState() {
+    const on = $('#tmdbEnabled').checked;
+    const row = $('#tmdbReplaceRow');
+    const input = $('#tmdbReplaceTitle');
+    input.disabled = !on;
+    row.classList.toggle('disabled', !on);
+    row.title = on ? '' : '请先启用 TMDB 片名校验';
+  }
+  $('#tmdbEnabled').addEventListener('change', syncTMDBSwitchState);
   async function loadTMDB() {
     try {
       const cfg = await api('/tmdb');
       $('#tmdbEnabled').checked = !!cfg.enabled;
+      $('#tmdbReplaceTitle').checked = cfg.replace_title !== false;
       $('#tmdbAPIKey').value = cfg.api_key || '';
       $('#tmdbLanguage').value = cfg.language || 'zh-CN';
+      syncTMDBSwitchState();
       setTMDBTestResult('', null);
       renderTMDBStatus(cfg);
     } catch (e) { toast(e.message, false); }
@@ -1671,6 +1865,7 @@
         method: 'PUT',
         body: {
           enabled: $('#tmdbEnabled').checked,
+          replace_title: $('#tmdbReplaceTitle').checked,
           api_key: $('#tmdbAPIKey').value.trim(),
           language: $('#tmdbLanguage').value,
         },
@@ -1710,16 +1905,18 @@
         box.innerHTML = `<div class="tmdb-preview-msg"><span class="badge yellow">未找到</span> ${esc(res.reason || 'TMDB 未找到匹配条目')}；整理时将跳过该文件。</div>`;
         return;
       }
+      const replaceOn = $('#tmdbReplaceTitle').checked && !$('#tmdbReplaceTitle').disabled;
+      const finalTitle = replaceOn ? (res.title || '—') : (res.original_title || title);
       const rows = [
-        ['最终片名（用于归档）', res.title || '—'],
+        ['最终片名（用于归档）', finalTitle],
         ['原始片名', res.original_title || '—'],
         ['TMDB 标题', res.tmdb_title || '—'],
         ['类型', res.media_type === 'tv' ? '剧集' : '电影'],
         ['年份', res.year || '—'],
         ['TMDB ID', res.tmdb_id || '—'],
-        ['中文名替换', res.replaced ? '是（已替换为中文译名）' : '否'],
+        ['中文名替换', replaceOn ? (res.replaced ? '是（已替换为中文译名）' : '否（未返回译名）') : '否（已关闭中文名替换）'],
       ];
-      box.innerHTML = `<div class="tmdb-preview-head"><span class="badge green">已找到</span><span class="tmdb-preview-title">${esc(res.title || '')}</span></div>
+      box.innerHTML = `<div class="tmdb-preview-head"><span class="badge green">已找到</span><span class="tmdb-preview-title">${esc(finalTitle)}</span></div>
         <div class="tmdb-preview-grid-info">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
     } catch (e) {
       box.innerHTML = `<div class="tmdb-preview-msg err"><span class="badge red">查询失败</span> ${esc(e.message)}</div>`;
@@ -1734,7 +1931,7 @@
       const countEl = $('#logCount');
       if (countEl) countEl.textContent = `最近 ${logs ? logs.length : 0} 条 / 上限 500 条`;
       if (!logs || !logs.length) {
-        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text2)">暂无日志</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-2)">暂无日志</td></tr>';
         return;
       }
       await ensureStorageCache();
@@ -1779,14 +1976,24 @@
     el.dataset.segEnhanced = '1';
     const wrap = document.createElement('div');
     wrap.className = 'seg-control';
+    wrap.setAttribute('role', 'radiogroup');
+    wrap.setAttribute('aria-label', el.getAttribute('aria-label')
+      || el.closest('.field')?.querySelector('span')?.textContent
+      || el.closest('.task-field')?.querySelector('.task-field-label')?.textContent
+      || '选项');
     el.parentNode.insertBefore(wrap, el);
     el.classList.add('hidden');
+    el.setAttribute('aria-hidden', 'true');
+    el.tabIndex = -1;
     const render = () => {
       wrap.innerHTML = '';
       Array.from(el.options).forEach((o) => {
+        const active = o.value === el.value;
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'seg-item' + (o.value === el.value ? ' active' : '');
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(active));
+        b.className = 'seg-item' + (active ? ' active' : '');
         b.textContent = o.dataset.segLabel || o.textContent;
         b.addEventListener('click', () => {
           if (el.value !== o.value) {
@@ -1807,13 +2014,30 @@
     });
     render();
   }
-  ['#tfLevels', '#tmdbLanguage', '#tmdbMediaType'].forEach(enhanceSegmented);
+  ['#tfLevels', '#tmdbLanguage', '#tmdbMediaType', '#ruMediaType'].forEach(enhanceSegmented);
 
   // ---------- 主题切换 ----------
-  $('#btnTheme').addEventListener('click', () => {
+  const themeBtn = $('#btnTheme');
+  function syncThemeButton() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    themeBtn.setAttribute('aria-pressed', String(dark));
+    themeBtn.setAttribute('aria-label', dark ? '切换为浅色外观' : '切换为深色外观');
+    themeBtn.title = dark ? '切换为浅色外观' : '切换为深色外观';
+  }
+  syncThemeButton();
+  themeBtn.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
+    syncThemeButton();
     try { localStorage.setItem('mediasorter-theme', next); } catch (e) { /* 忽略 */ }
+  });
+
+  // 折叠侧栏时保留悬停提示；点击遮罩关闭最上层弹窗
+  $$('.nav-item').forEach((n) => { n.title = n.getAttribute('aria-label') || n.textContent.trim(); });
+  document.addEventListener('click', (e) => {
+    if (e.target.classList && e.target.classList.contains('modal') && e.target.id !== 'modalConfirm') {
+      closeTopModal();
+    }
   });
 
   // ---------- 登录 ----------
@@ -1836,7 +2060,12 @@
     if (appLoopStarted) return;
     appLoopStarted = true;
     loadDashboard();
-    setInterval(loadDashboard, 10000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible') loadDashboard();
+    }, 10000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') loadDashboard();
+    });
   }
   async function doLogin() {
     const u = $('#loginUser').value.trim();
