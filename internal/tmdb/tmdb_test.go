@@ -208,11 +208,29 @@ func TestMatchScore(t *testing.T) {
 		{"Inception", searchItem{OriginalTitle: "Inception", Title: "Inception"}, true},
 		{"沧元图", searchItem{OriginalName: "沧元图", Name: "沧元图"}, true},
 		{"Some Nonsense Name", searchItem{OriginalTitle: "Inception", Title: "盗梦空间"}, false},
+		// 日文原文条目 + 罗马音查询：假名须能对齐，否则 TMDB 已搜到仍判「未找到」。
+		{"Ao no Hako", searchItem{OriginalName: "アオのハコ", Name: "青之箱"}, true},
+		{"AonoHako", searchItem{OriginalName: "アオのハコ", Name: "青之箱"}, true},
+		{"Blue Box", searchItem{OriginalName: "アオのハコ", Name: "青之箱"}, false},
 	}
 	for _, tc := range cases {
 		got := matchScore(tc.query, &tc.item, 0) >= minMatchScore
 		if got != tc.want {
 			t.Errorf("matchScore(%q, %+v) = %v, want %v", tc.query, tc.item, got, tc.want)
 		}
+	}
+}
+
+func TestMatchKeyJapanese(t *testing.T) {
+	// 假名转写应把罗马音与日文原文收敛到同一形态。
+	if a, b := matchKey("Ao no Hako"), matchKey("アオのハコ"); a != b {
+		t.Errorf("matchKey mismatch: %q vs %q", a, b)
+	}
+	// 纯英文/中文不受影响。
+	if matchKey("Inception") != "inception" {
+		t.Errorf("latin matchKey = %q", matchKey("Inception"))
+	}
+	if matchKey("沧元图") != "沧元图" {
+		t.Errorf("cjk matchKey = %q", matchKey("沧元图"))
 	}
 }

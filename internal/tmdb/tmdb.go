@@ -225,13 +225,13 @@ func (s *searchItem) Year() int {
 
 // matchScore 计算查询片名与 TMDB 结果的相似度（取本地化标题与原标题的较高分）。
 func matchScore(query string, item *searchItem, yearHint int) float64 {
-	a := compact(query)
+	a := matchKey(query)
 	if a == "" {
 		return 0
 	}
 	score := 0.0
 	for _, cand := range []string{item.localizedTitle(), item.originalTitle()} {
-		b := compact(cand)
+		b := matchKey(cand)
 		if b == "" {
 			continue
 		}
