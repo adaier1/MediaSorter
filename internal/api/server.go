@@ -38,7 +38,7 @@ type Server struct {
 	scanner   *scan.Scanner
 	engine    *organize.Engine
 	scheduler *scheduler.Scheduler
-	authToken string // 空表示不启用旧版令牌鉴权
+	authToken string        // 空表示不启用旧版令牌鉴权
 	sessions  *authSessions // Web 登录会话
 
 	scanMu     chan struct{} // 防止并发扫描
@@ -1191,16 +1191,18 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		DryRun         *bool             `json:"dry_run"`
 		RuleID         string            `json:"rule_id"`
 		TitleOverrides map[string]string `json:"title_overrides"`
+		ExcludeSources []string          `json:"exclude_sources"`
 	}
 	_ = readJSON(r, &body)
 	dry := body.DryRun != nil && *body.DryRun
 	ruleID := strings.TrimSpace(body.RuleID)
 	overrides := normalizeTitleOverrides(body.TitleOverrides)
+	excludes := normalizeExcludes(body.ExcludeSources)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
 		defer cancel()
-		s.scanAndOrganizeWithOverrides(ctx, dry, ruleID, overrides)
+		s.scanAndOrganizeFull(ctx, dry, ruleID, overrides, excludes)
 	}()
 	writeJSON(w, 200, map[string]any{"ok": true, "message": "扫描已在后台启动"})
 }
@@ -1417,9 +1419,33 @@ func normalizeTitleOverrides(in map[string]string) map[string]string {
 	return out
 }
 
+// normalizeExcludes 清理预览中删除（排除）的源文件引用集合：去空白、去重。
+// key 为 "storageID:存储内路径"，与扫描器 TitleOverrides 使用同一引用格式。
+func normalizeExcludes(in []string) map[string]bool {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			out[v] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // scanAndOrganizeWithOverrides 与 scanAndOrganize 相同，但可携带预览中手动修改的片名，
 // 这些片名会覆盖自动识别结果，并作为 TMDB 查询与最终命名的首选片名。
 func (s *Server) scanAndOrganizeWithOverrides(ctx context.Context, dryRun bool, ruleID string, titleOverrides map[string]string) {
+	s.scanAndOrganizeFull(ctx, dryRun, ruleID, titleOverrides, nil)
+}
+
+// scanAndOrganizeFull 与 scanAndOrganizeWithOverrides 相同，但可再携带预览中删除（排除）的
+// 文件引用集合；被排除的文件不参与本次整理，源文件保留，不会被移动、重命名或删除。
+func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID string, titleOverrides map[string]string, excludeSources map[string]bool) {
 	// 防止并发
 	select {
 	case s.scanMu <- struct{}{}:
@@ -1511,6 +1537,10 @@ func (s *Server) scanAndOrganizeWithOverrides(ctx context.Context, dryRun bool, 
 	if len(s.scanner.TitleOverrides) > 0 {
 		s.engine.AddSystemLog("info", fmt.Sprintf("本次整理应用 %d 个手动修改的片名", len(s.scanner.TitleOverrides)))
 	}
+	if len(excludeSources) > 0 {
+		s.scanner.Excluded = excludeSources
+		s.engine.AddSystemLog("info", fmt.Sprintf("本次整理按预览计划排除 %d 个文件（不移动、不重命名）", len(excludeSources)))
+	}
 	if cfg.TitleFallback.IsEnabled() {
 		s.scanner.DirTitleLevels = cfg.TitleFallback.Levels()
 	}
@@ -1518,6 +1548,7 @@ func (s *Server) scanAndOrganizeWithOverrides(ctx context.Context, dryRun bool, 
 		s.scanner.TitleResolver = nil
 		s.scanner.DirTitleLevels = 0
 		s.scanner.TitleOverrides = nil
+		s.scanner.Excluded = nil
 		if n, sample := s.scanner.DirTitleSnapshot(); n > 0 {
 			s.engine.AddSystemLog("info", fmt.Sprintf("目录名补片名：%d 个无片名/乱码/纯序号文件已从上级目录（最多 %d 层）补全，例如 %s", n, cfg.TitleFallback.Levels(), sample))
 		}
@@ -1637,6 +1668,11 @@ type rulePreviewItem struct {
 type rulePreviewSkipped struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
+	Source string `json:"source,omitempty"`
+	Title  string `json:"title,omitempty"`
+	Type   string `json:"type,omitempty"`
+	Year   int    `json:"year,omitempty"`
+	Engine string `json:"engine,omitempty"`
 }
 
 type rulePreviewResponse struct {
@@ -1649,6 +1685,7 @@ type rulePreviewResponse struct {
 	Items        []rulePreviewItem    `json:"items"`
 	SkippedCount int                  `json:"skipped_count"`
 	Skipped      []rulePreviewSkipped `json:"skipped"`
+	Excluded     int                  `json:"excluded_count"`
 }
 
 func splitStorageRef(ref string) (string, string) {
@@ -1687,6 +1724,7 @@ func (s *Server) handleRulePreview(w http.ResponseWriter, r *http.Request) {
 		RuleID         string            `json:"rule_id"`
 		Rule           *config.Rule      `json:"rule"`
 		TitleOverrides map[string]string `json:"title_overrides"`
+		ExcludeSources []string          `json:"exclude_sources"`
 		Limit          int               `json:"limit"`
 	}
 	if err := readJSON(r, &body); err != nil {
@@ -1741,6 +1779,7 @@ func (s *Server) handleRulePreview(w http.ResponseWriter, r *http.Request) {
 		sc.DirTitleLevels = cfg.TitleFallback.Levels()
 	}
 	sc.TitleOverrides = normalizeTitleOverrides(body.TitleOverrides)
+	sc.Excluded = normalizeExcludes(body.ExcludeSources)
 	sc.TitleResolver = s.titleResolverFor(cfg, false)
 
 	onlySID, onlyDir := splitSourcePrefix(rule.SourceDir)
@@ -1830,6 +1869,39 @@ func (s *Server) handleRulePreview(w http.ResponseWriter, r *http.Request) {
 			Episode:      a.Info.Episode,
 		})
 	}
+	skippedRaw := sc.SkippedSnapshot()
+	// TMDB 未命中的文件也并入预览列表（status=skipped-tmdb，不计入 Total）：
+	// 前端按片名分组展示，并在分组右侧提供「重试」按钮，修改片名后重新查询 TMDB 校验。
+	for _, sk := range skippedRaw {
+		if sk.Source == "" {
+			continue
+		}
+		_, srcPath := splitStorageRef(sk.Source)
+		group := strings.TrimSpace(sk.Title)
+		if group == "" {
+			group = strings.TrimSuffix(path.Base(srcPath), path.Ext(srcPath))
+		}
+		typeLabel := "电影"
+		if sk.Type == "episode" {
+			typeLabel = "剧集"
+		} else if sk.Type == "" || sk.Type == "unknown" {
+			typeLabel = "未知"
+		}
+		items = append(items, rulePreviewItem{
+			ID:         "skip:" + sk.Source,
+			Group:      group,
+			Type:       sk.Type,
+			TypeLabel:  typeLabel,
+			Source:     sk.Source,
+			SourceName: path.Base(srcPath),
+			Action:     "TMDB 未命中，暂不整理",
+			Status:     "skipped-tmdb",
+			Reason:     sk.Reason,
+			Engine:     sk.Engine,
+			Title:      sk.Title,
+			Year:       sk.Year,
+		})
+	}
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Group != items[j].Group {
 			return items[i].Group < items[j].Group
@@ -1841,14 +1913,16 @@ func (s *Server) handleRulePreview(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 
-	skippedRaw := sc.SkippedSnapshot()
 	skippedCap := 20
 	if len(skippedRaw) < skippedCap {
 		skippedCap = len(skippedRaw)
 	}
 	skipped := make([]rulePreviewSkipped, 0, skippedCap)
 	for _, sk := range skippedRaw[:skippedCap] {
-		skipped = append(skipped, rulePreviewSkipped{Name: sk.Name, Reason: sk.Reason})
+		skipped = append(skipped, rulePreviewSkipped{
+			Name: sk.Name, Reason: sk.Reason, Source: sk.Source,
+			Title: sk.Title, Type: sk.Type, Year: sk.Year, Engine: sk.Engine,
+		})
 	}
 	scanned := len(sc.Index.All())
 	unmatched := scanned - len(actions) - len(skippedRaw)
@@ -1865,6 +1939,7 @@ func (s *Server) handleRulePreview(w http.ResponseWriter, r *http.Request) {
 		Items:        items,
 		SkippedCount: len(skippedRaw),
 		Skipped:      skipped,
+		Excluded:     len(sc.Excluded),
 	})
 }
 

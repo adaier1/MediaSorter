@@ -474,6 +474,7 @@
   let runningRuleId = '';
   const ruleIcons = {
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
     eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L20 8l-4-4L4 16z"/><path d="m14 6 4 4"/></svg>',
@@ -651,9 +652,9 @@
   }
 
   // ---------- 整理计划预览弹窗 ----------
-  let previewCtx = null; // { rule, isDraft, result, overrides }
+  let previewCtx = null; // { rule, isDraft, result, overrides, excluded }
   function openRulePreview(rule, isDraft = false) {
-    previewCtx = { rule, isDraft, result: null, overrides: {} };
+    previewCtx = { rule, isDraft, result: null, overrides: {}, excluded: {} };
     $('#modalRulePreview').classList.remove('hidden');
     $('#pvBody').innerHTML = '<div class="pv-loading">正在生成整理计划…</div>';
     $('#pvCount').textContent = '· 0 项整理';
@@ -671,6 +672,8 @@
       if (previewCtx.isDraft) payload.rule = previewCtx.rule;
       const ov = previewCtx.overrides || {};
       if (Object.keys(ov).length) payload.title_overrides = ov;
+      const ex = Object.keys(previewCtx.excluded || {});
+      if (ex.length) payload.exclude_sources = ex;
       const res = await api('/rules/preview', { method: 'POST', body: payload });
       previewCtx.result = res;
       renderRulePreview(res);
@@ -685,9 +688,12 @@
     $('#pvTabNum').textContent = String(res.total);
     $('#pvMeta').textContent = `扫描 ${res.scanned} 个文件` + (res.unmatched > 0 ? ` · 不匹配 ${res.unmatched} 个` : '');
     $('#btnPvExecute').disabled = previewCtx.isDraft;
-    $('#pvFootHint').textContent = previewCtx.isDraft
+    const excludedCount = Object.keys(previewCtx.excluded || {}).length;
+    $('#pvFootHint').textContent = (previewCtx.isDraft
       ? '草稿预览：保存任务后即可确认执行'
-      : '仅预览，不会移动或重命名任何文件';
+      : '仅预览，不会移动或重命名任何文件')
+      + (excludedCount ? ` · 已删除 ${excludedCount} 项不参与整理` : '');
+    $('#btnPvRestore').classList.toggle('hidden', !excludedCount);
 
     const groups = new Map();
     for (const it of res.items || []) {
@@ -701,29 +707,48 @@
     const skipCount = res.skipped_count ?? (res.skipped || []).length;
     if (skipCount) {
       const sample = (res.skipped || []).slice(0, 2).map((s) => `${esc(s.name)}（${esc(s.reason)}）`).join('；');
-      html += `<div class="pv-warn">TMDB 校验跳过 ${skipCount} 个未匹配/查询失败的文件${sample ? '：' + sample + (skipCount > 2 ? ' 等' : '') : ''}</div>`;
+      html += `<div class="pv-warn">TMDB 未命中 ${skipCount} 个文件，已在下方列出${sample ? '：' + sample + (skipCount > 2 ? ' 等' : '') : ''}；点击分组右侧「重试」可修改片名并重新在 TMDB 中搜索校验。</div>`;
     }
     if (res.truncated) {
       html += `<div class="pv-warn">计划共 ${res.total} 项，当前仅显示前 ${(res.items || []).length} 项。</div>`;
     }
     if (!groups.size) {
-      html += '<div class="pv-empty">没有符合该规则的文件，或 TMDB 校验未命中</div>';
+      html += '<div class="pv-empty">没有符合该规则的文件，或已全部删除</div>';
     }
     for (const g of groups.values()) {
+      const missedSrcs = g.items.filter((x) => x.status === 'skipped-tmdb').map((x) => x.source);
       html += `<div class="pv-group"><div class="pv-group-head" role="button" tabindex="0" aria-expanded="true">
         <span class="pv-caret">▾</span><span class="pv-group-name">${esc(g.name)}</span>
         <span class="spacer"></span>
         ${g.tmdbId ? `<span class="pv-tmdb">tmdb-${g.tmdbId}</span>` : ''}
+        ${missedSrcs.length ? '<span class="pv-miss-badge">TMDB 未命中</span>' : ''}
         <span class="pv-group-count">${g.items.length} 项</span>
+        ${missedSrcs.length ? `<button type="button" class="pv-retry" data-pv-retry="${esc(g.name)}" title="修改片名并重新在 TMDB 中搜索校验" aria-label="修改片名并重新在 TMDB 中搜索校验">${ruleIcons.retry}重试</button>` : ''}
       </div><div class="pv-group-items">`;
       for (const it of g.items) {
+        const isMissed = it.status === 'skipped-tmdb';
         const isErr = it.status === 'skipped-error' || it.status === 'skipped-duplicate';
         const engine = it.engine === 'onnx' ? 'AI 模型' : '规则解析';
-        const sub = [esc(it.title || g.name), esc(it.action), `识别：${engine}`];
+        const sub = isMissed
+          ? [esc(it.title || g.name), `识别：${engine}`, `<span class="pv-err">${esc(it.reason || 'TMDB 未找到匹配条目')}</span>`]
+          : [esc(it.title || g.name), esc(it.action), `识别：${engine}`];
         if (it.manual_title || (previewCtx.overrides && previewCtx.overrides[it.source])) sub.push('<span class="pv-manual">手动片名</span>');
-        if (it.tmdb_id > 0) sub.push('TMDB 已校验');
+        if (!isMissed && it.tmdb_id > 0) sub.push('TMDB 已校验');
         if (isErr && it.reason) sub.push(`<span class="pv-err">${esc(it.reason)}</span>`);
         const targetPath = it.target_path || it.target || it.target_name;
+        if (isMissed) {
+          html += `<div class="pv-item missed ${it.type === 'episode' ? 'episode' : ''}">
+            <span class="pv-type">${esc(it.type_label || '电影')}</span>
+            <div class="pv-item-main">
+              <div class="pv-item-title"><span class="pv-old">${esc(it.source_name)}</span><span class="pv-arrow">→</span><b class="pv-miss-target">暂不整理</b></div>
+              <div class="pv-item-sub">${sub.join('<span class="pv-dot">·</span>')}</div>
+            </div>
+            <div class="pv-item-ops">
+              <button type="button" class="pv-op" data-pv-edit="${esc(it.source)}" title="修改识别出的片名" aria-label="修改识别出的片名">${ruleIcons.edit}</button>
+            </div>
+          </div>`;
+          continue;
+        }
         html += `<div class="pv-item ${it.type === 'episode' ? 'episode' : ''}">
           <span class="pv-type">${esc(it.type_label || '电影')}</span>
           <div class="pv-item-main">
@@ -733,6 +758,7 @@
           </div>
           <div class="pv-item-ops">
             <button type="button" class="pv-op" data-pv-edit="${esc(it.source)}" title="修改识别出的片名" aria-label="修改识别出的片名">${ruleIcons.edit}</button>
+            <button type="button" class="pv-op danger" data-pv-del="${esc(it.source)}" title="从本次整理中删除该文件" aria-label="从本次整理中删除该文件">${ruleIcons.del}</button>
           </div>
         </div>`;
       }
@@ -753,38 +779,69 @@
       const it = ((previewCtx.result && previewCtx.result.items) || []).find((x) => x.source === b.dataset.pvEdit);
       if (it) openTitleEdit(it);
     }));
+    $('#pvBody').querySelectorAll('[data-pv-retry]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const gname = b.dataset.pvRetry;
+      const missed = ((previewCtx.result && previewCtx.result.items) || [])
+        .filter((x) => x.status === 'skipped-tmdb' && ((x.group || '未识别片名') === gname));
+      if (!missed.length) return;
+      const srcs = missed.map((x) => x.source);
+      openTitleEdit({ source: srcs[0], source_name: missed[0].source_name, title: gname }, srcs);
+    }));
+    $('#pvBody').querySelectorAll('[data-pv-del]').forEach((b) => b.addEventListener('click', async () => {
+      const src = b.dataset.pvDel;
+      const it = ((previewCtx.result && previewCtx.result.items) || []).find((x) => x.source === src);
+      if (!it || (previewCtx.excluded && previewCtx.excluded[src])) return;
+      const name = it.source_name || src;
+      const ok = await appConfirm(
+        `确定将「${name}」从本次整理计划中删除？该文件不会被移动或重命名，源文件仍保留在存储中；可通过底部「恢复已删除」撤销。`,
+        { title: '从本次整理中删除', okText: '删除' },
+      );
+      if (!ok) return;
+      previewCtx.excluded[src] = name;
+      generateRulePreview();
+    }));
   }
 
   // ---------- 修改识别出的片名 ----------
   let titleEditItem = null;
-  function openTitleEdit(it) {
+  let titleEditSources = [];
+  function openTitleEdit(it, sources) {
     titleEditItem = it;
-    const cur = (previewCtx && previewCtx.overrides && previewCtx.overrides[it.source]) || '';
-    $('#teSource').textContent = `源文件：${it.source_name}（当前片名：${it.title || '未识别'}）`;
+    titleEditSources = (sources && sources.length) ? sources.slice() : [it.source];
+    const cur = (previewCtx && previewCtx.overrides && previewCtx.overrides[titleEditSources[0]]) || '';
+    $('#teSource').textContent = titleEditSources.length > 1
+      ? `本组 ${titleEditSources.length} 个文件（当前片名：${it.title || '未识别'}）`
+      : `源文件：${it.source_name}（当前片名：${it.title || '未识别'}）`;
     $('#teTitle').value = cur || it.title || '';
     $('#btnTeReset').classList.toggle('hidden', !cur);
     $('#teHint').textContent = cur
       ? '当前使用手动片名；可再次修改并重新生成，或恢复自动识别。'
-      : '保存后将以该片名重新查询 TMDB 并刷新整理计划预览；手动片名不会被 TMDB 译名覆盖。';
+      : (titleEditSources.length > 1
+        ? '保存后将对本组全部文件应用该片名，并重新查询 TMDB 校验；手动片名不会被 TMDB 译名覆盖。'
+        : '保存后将以该片名重新查询 TMDB 并刷新整理计划预览；手动片名不会被 TMDB 译名覆盖。');
     $('#modalTitleEdit').classList.remove('hidden');
     setTimeout(() => { const inp = $('#teTitle'); inp.focus(); inp.select(); }, 0);
   }
   function closeTitleEdit() {
     $('#modalTitleEdit').classList.add('hidden');
     titleEditItem = null;
+    titleEditSources = [];
   }
   function applyTitleEdit(value) {
     if (!previewCtx || !titleEditItem) return;
     const it = titleEditItem;
     const v = (value || '').trim();
     if (!v) { toast('请填写片名', false); return; }
-    previewCtx.overrides[it.source] = v;
+    const srcs = titleEditSources.length ? titleEditSources : [it.source];
+    for (const s of srcs) previewCtx.overrides[s] = v;
     closeTitleEdit();
     generateRulePreview();
   }
   function resetTitleEdit() {
     if (!previewCtx || !titleEditItem) return;
-    delete previewCtx.overrides[titleEditItem.source];
+    const srcs = titleEditSources.length ? titleEditSources : [titleEditItem.source];
+    for (const s of srcs) delete previewCtx.overrides[s];
     closeTitleEdit();
     generateRulePreview();
   }
@@ -796,6 +853,19 @@
   });
   $('#btnPvClose').addEventListener('click', () => $('#modalRulePreview').classList.add('hidden'));
   $('#btnPvRegen').addEventListener('click', generateRulePreview);
+  $('#btnPvRestore').addEventListener('click', async () => {
+    if (!previewCtx) return;
+    const names = Object.values(previewCtx.excluded || {});
+    if (!names.length) return;
+    const sample = names.slice(0, 3).join('、') + (names.length > 3 ? ' 等' : '');
+    const ok = await appConfirm(
+      `恢复已删除的 ${names.length} 个文件（${sample}）并重新加入本次整理计划？`,
+      { title: '恢复已删除', okText: '恢复' },
+    );
+    if (!ok) return;
+    previewCtx.excluded = {};
+    generateRulePreview();
+  });
   $('#btnPvExecute').addEventListener('click', async () => {
     if (!previewCtx || previewCtx.isDraft) return;
     const r = previewCtx.rule;
@@ -805,6 +875,8 @@
       const body = { dry_run: !!r.dry_run, rule_id: r.id };
       const ov = previewCtx.overrides || {};
       if (Object.keys(ov).length) body.title_overrides = ov;
+      const ex = Object.keys(previewCtx.excluded || {});
+      if (ex.length) body.exclude_sources = ex;
       await api('/scan', { method: 'POST', body });
       $('#modalRulePreview').classList.add('hidden');
       toast('已启动：' + (r.name || r.id));

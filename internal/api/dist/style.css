@@ -1144,6 +1144,20 @@ html[data-theme="dark"] .trigger-tab.active { background: #4a4a52; }
   font-size: 11px; font-weight: 600; font-family: var(--font-mono);
 }
 .pv-group-count { font-size: 11px; color: var(--text-3); margin-left: 4px; }
+.pv-miss-badge {
+  margin-left: 8px; padding: 3px 10px; border-radius: 999px;
+  background: var(--red-soft); color: var(--red);
+  font-size: 11px; font-weight: 600;
+}
+.pv-retry {
+  margin-left: 8px; display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 11px; border-radius: 999px; flex-shrink: 0;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--accent-text); font-size: 11px; font-weight: 600; cursor: pointer;
+  transition: background var(--motion), border-color var(--motion);
+}
+.pv-retry:hover { border-color: var(--accent); background: var(--accent-soft); }
+.pv-retry svg { width: 12px; height: 12px; }
 .pv-group-items { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .pv-item {
   display: flex; align-items: center; gap: 12px;
@@ -1157,6 +1171,8 @@ html[data-theme="dark"] .trigger-tab.active { background: #4a4a52; }
   font-size: 11px; font-weight: 700;
 }
 .pv-item.episode .pv-type { background: var(--green-soft); color: var(--green); }
+.pv-item.missed { box-shadow: inset 3px 0 0 var(--red); }
+.pv-item-title .pv-miss-target { color: var(--red); }
 .pv-item-main { flex: 1; min-width: 0; }
 .pv-item-title {
   font-size: 13px; color: var(--text); line-height: 1.5;
@@ -1198,6 +1214,7 @@ html[data-theme="dark"] .trigger-tab.active { background: #4a4a52; }
 }
 .pv-op::after { content: ""; position: absolute; inset: -4px -2px; }
 .pv-op:hover { color: var(--accent-text); background: var(--accent-soft); }
+.pv-op.danger:hover { color: var(--red); background: var(--red-soft); }
 .pv-op svg { width: 15px; height: 15px; }
 .pv-foot {
   display: flex; align-items: center; gap: 10px;

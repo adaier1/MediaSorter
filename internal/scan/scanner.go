@@ -119,6 +119,12 @@ func (idx *Index) Reset() {
 type Skip struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
+	// 以下为预览「重试」所需上下文：未通过校验的文件也要能在预览中展示并修改片名。
+	Source string `json:"source,omitempty"` // "storageID:存储内路径"
+	Title  string `json:"title,omitempty"`  // 查询 TMDB 时使用的片名
+	Type   string `json:"type,omitempty"`   // movie / episode / unknown
+	Year   int    `json:"year,omitempty"`
+	Engine string `json:"engine,omitempty"` // onnx / regex
 }
 
 // Scanner 扫描器。
@@ -133,6 +139,10 @@ type Scanner struct {
 	// TitleOverrides 手动修改的片名：key 为 "storageID:存储内路径"，value 为手动片名。
 	// 在自动解析与目录名补片名之后、TMDB 校验之前应用，作为后续校验与命名的首选片名。
 	TitleOverrides map[string]string
+
+	// Excluded 从本次整理中排除（预览中删除）的文件：key 为 "storageID:存储内路径"。
+	// 命中的文件在扫描阶段直接跳过，不进入整理索引，也不会被移动或重命名；源文件保留在存储中。
+	Excluded map[string]bool
 
 	mu               sync.Mutex
 	Skipped          []Skip
@@ -152,6 +162,7 @@ func (s *Scanner) Reset() {
 	s.dirTitleResolved = 0
 	s.dirTitleSample = ""
 	s.TitleOverrides = nil
+	s.Excluded = nil
 	s.mu.Unlock()
 }
 
@@ -180,10 +191,13 @@ func (s *Scanner) SkippedSnapshot() []Skip {
 	return out
 }
 
-func (s *Scanner) addSkip(name, reason string) {
+func (s *Scanner) addSkip(name, source, reason string, info ai.MediaInfo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.Skipped = append(s.Skipped, Skip{Name: name, Reason: reason})
+	s.Skipped = append(s.Skipped, Skip{
+		Name: name, Reason: reason, Source: source,
+		Title: info.Title, Type: info.Type, Year: info.Year, Engine: info.Engine,
+	})
 }
 
 // ScanStorage 扫描一个存储后端中的所有视频文件。
@@ -204,6 +218,10 @@ func (s *Scanner) ScanStorage(ctx context.Context, b store.Backend, root string,
 	for i, f := range files {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		// 预览中删除的文件：从本次整理排除（非破坏性，源文件保留在存储中）。
+		if len(s.Excluded) > 0 && s.Excluded[b.ID()+":"+f.Path] {
+			continue
 		}
 		info := ai.Parse(f.Name)
 		// 文件名没有片名、乱码或只有序号时，从文件所在目录向上最多读取 DirTitleLevels 层目录名补全。
@@ -228,7 +246,7 @@ func (s *Scanner) ScanStorage(ctx context.Context, b store.Backend, root string,
 		if s.TitleResolver != nil {
 			ok, reason := s.TitleResolver(ctx, &info)
 			if !ok {
-				s.addSkip(f.Name, reason)
+				s.addSkip(f.Name, b.ID()+":"+f.Path, reason, info)
 				continue
 			}
 		}
