@@ -102,11 +102,18 @@ const (
 	ScheduleTriggerCron     = "cron"     // 旧版自定义 Cron（仅兼容历史配置）
 )
 
+const (
+	ScheduleTaskOrganize = "organize" // 整理任务：按绑定规则扫描并整理
+	ScheduleTaskPrescan  = "prescan"  // 预扫描任务：只遍历更新缓存，不移动/重命名文件
+)
+
 // Schedule 一条定时任务：一条定时任务只绑定一条整理规则。
 type Schedule struct {
 	ID              string `json:"id"`
 	Name            string `json:"name,omitempty"`             // 自定义任务名称（留空显示关联规则名）
+	TaskType        string `json:"task_type,omitempty"`        // organize（默认）/ prescan（预扫描，只更新缓存）
 	RuleID          string `json:"rule_id"`                    // 关联的整理规则 ID
+	ScanScope       string `json:"scan_scope,omitempty"`       // 预扫描任务范围："storageID:路径"；空表示全部存储
 	Enabled         bool   `json:"enabled"`                    // 是否启用
 	TriggerType     string `json:"trigger_type"`               // daily / interval / cron（兼容旧配置）
 	DailyTime       string `json:"daily_time,omitempty"`       // daily 模式：每天执行时间 HH:MM
@@ -197,6 +204,106 @@ func (c TitleFallbackConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.Public())
 }
 
+// FileScanCacheConfig 文件扫描缓存配置。
+type FileScanCacheConfig struct {
+	Enabled              bool  `json:"enabled"`                // 是否启用文件扫描缓存
+	Incremental          bool  `json:"incremental"`            // 是否跳过未变化且上次已完整整理的文件
+	Persist              bool  `json:"persist"`                // 是否持久化到 SQLite（false 时回退原有流程）
+	VerifyInterval       int64 `json:"verify_interval"`        // 强制完整核对间隔（秒），0 表示不按时间强制核对
+	DetectMissing        bool  `json:"detect_missing"`         // 完整成功批次后是否确认已删除文件
+	MissingRetentionDays int   `json:"missing_retention_days"` // 已确认 missing 的扫描记录保留天数，超期清理；0=永久保留
+}
+
+// AIParseCacheConfig AI 解析结果缓存配置。
+type AIParseCacheConfig struct {
+	Enabled                 bool `json:"enabled"`                    // 是否启用 AI 解析缓存
+	Persist                 bool `json:"persist"`                    // 是否持久化到 SQLite（false 时回退原有流程）
+	CacheRuleParser         bool `json:"cache_rule_parser"`          // 是否缓存规则解析结果
+	CacheONNXParser         bool `json:"cache_onnx_parser"`          // 是否缓存 ONNX 解析结果
+	InvalidateOnModelChange bool `json:"invalidate_on_model_change"` // 模型变化时使用新缓存键（模型指纹始终参与缓存键）
+	MaxEntries              int  `json:"max_entries"`                // AI 解析缓存最大记录数，0 表示不限制
+	RetentionDays           int  `json:"retention_days"`             // 解析缓存按最后使用时间的保存天数，超期清理；0=永久保留
+}
+
+// MetadataCacheConfig WebDAV / SMB 远程元数据缓存配置。
+type MetadataCacheConfig struct {
+	Enabled    bool  `json:"enabled"`     // 是否启用远程存储元数据缓存
+	Persist    bool  `json:"persist"`     // 是否持久化到 SQLite
+	TTLSeconds int64 `json:"ttl_seconds"` // 元数据有效期（秒），<=0 表示不缓存；默认 3600
+}
+
+// TMDBCacheConfig TMDB 查询缓存配置：持久化整理时 TMDB 命中的年份与 ID，
+// 相同片名、媒体类型、年份线索与语言再次整理时直接复用，不再请求 TMDB API。
+type TMDBCacheConfig struct {
+	Enabled bool `json:"enabled"` // 是否启用 TMDB 查询缓存
+	Persist bool `json:"persist"` // 是否持久化到 SQLite（false 时直接请求 TMDB，保留客户端内存缓存）
+}
+
+// CacheConfig 缓存系统配置（文件扫描、AI 解析、TMDB 查询与远程元数据缓存共用同一 SQLite 数据库）。
+type CacheConfig struct {
+	Enabled      bool                `json:"enabled"`
+	DatabasePath string              `json:"database_path"`
+	FileScan     FileScanCacheConfig `json:"file_scan"`
+	AIParse      AIParseCacheConfig  `json:"ai_parse"`
+	TMDB         TMDBCacheConfig     `json:"tmdb"`
+	Metadata     MetadataCacheConfig `json:"metadata"`
+}
+
+// DefaultCacheConfig 返回缓存默认配置：启用两级缓存，数据库位于持久化数据目录。
+func DefaultCacheConfig() CacheConfig {
+	return CacheConfig{
+		Enabled:      true,
+		DatabasePath: "/data/cache.db",
+		FileScan: FileScanCacheConfig{
+			Enabled:              true,
+			Incremental:          true,
+			Persist:              true,
+			DetectMissing:        true,
+			MissingRetentionDays: 0,
+		},
+		AIParse: AIParseCacheConfig{
+			Enabled:                 true,
+			Persist:                 true,
+			CacheRuleParser:         true,
+			CacheONNXParser:         true,
+			InvalidateOnModelChange: true,
+			MaxEntries:              100000,
+			RetentionDays:           0,
+		},
+		TMDB: TMDBCacheConfig{
+			Enabled: true,
+			Persist: true,
+		},
+		Metadata: MetadataCacheConfig{
+			Enabled:    true,
+			Persist:    true,
+			TTLSeconds: 3600,
+		},
+	}
+}
+
+// ResolveDatabasePath 计算实际 SQLite 文件路径：默认 /data/cache.db 在非容器数据目录下映射到 dataDir；
+// 相对路径始终相对数据目录解析，保证 WAL/SHM 与数据库位于同一持久化目录。
+func (c CacheConfig) ResolveDatabasePath(dataDir string) string {
+	p := strings.TrimSpace(c.DatabasePath)
+	if p == "" {
+		p = "cache.db"
+	}
+	p = strings.ReplaceAll(p, "\\", "/")
+	if dataDir != "" && filepath.Clean(strings.ReplaceAll(dataDir, "\\", "/")) != "/data" {
+		switch {
+		case p == "/data/cache.db":
+			p = filepath.Join(dataDir, "cache.db")
+		case strings.HasPrefix(p, "/data/"):
+			p = filepath.Join(dataDir, strings.TrimPrefix(p, "/data/"))
+		}
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(dataDir, p)
+	}
+	return filepath.Clean(p)
+}
+
 // Config 顶层配置（可安全按值复制，锁由 ConfigStore 持有）。
 type Config struct {
 	Listen         string              `json:"listen"`
@@ -208,6 +315,7 @@ type Config struct {
 	TMDB           TMDBConfig          `json:"tmdb"`
 	Auth           AuthConfig          `json:"auth,omitempty"`
 	TitleFallback  TitleFallbackConfig `json:"title_fallback,omitempty"` // 无片名/乱码/纯序号时从上级目录补片名
+	Cache          CacheConfig         `json:"cache"`                    // 文件扫描 / AI 解析 / TMDB / 远程元数据缓存
 	DataDir        string              `json:"data_dir"`
 	MaxMoveMB      int64               `json:"max_move_mb"` // 单文件超过该大小则跳过（0=不限制）
 }
@@ -238,6 +346,7 @@ func Default() *Config {
 		Auth: AuthConfig{
 			Username: "admin",
 		},
+		Cache:     DefaultCacheConfig(),
 		Schedules: []Schedule{},
 		DataDir:   "/data",
 		Rules: []Rule{
@@ -286,6 +395,24 @@ func Load(path string) (*ConfigStore, error) {
 // normalizeConfig 规范化定时任务并迁移旧版全局 schedule 配置。
 // 旧版开启的全局任务按规则拆成「一条任务绑定一条规则」；旧版关闭时不生成任务。
 func normalizeConfig(cfg *Config) {
+	if strings.TrimSpace(cfg.Cache.DatabasePath) == "" {
+		cfg.Cache.DatabasePath = "/data/cache.db"
+	}
+	if cfg.Cache.FileScan.VerifyInterval < 0 {
+		cfg.Cache.FileScan.VerifyInterval = 0
+	}
+	if cfg.Cache.AIParse.MaxEntries < 0 {
+		cfg.Cache.AIParse.MaxEntries = 0
+	}
+	if cfg.Cache.AIParse.RetentionDays < 0 {
+		cfg.Cache.AIParse.RetentionDays = 0
+	}
+	if cfg.Cache.FileScan.MissingRetentionDays < 0 {
+		cfg.Cache.FileScan.MissingRetentionDays = 0
+	}
+	if cfg.Cache.Metadata.TTLSeconds < 0 {
+		cfg.Cache.Metadata.TTLSeconds = 0
+	}
 	if strings.TrimSpace(cfg.TMDB.Language) == "" {
 		cfg.TMDB.Language = "zh-CN"
 	}
@@ -322,6 +449,18 @@ func normalizeConfig(cfg *Config) {
 	out := make([]Schedule, 0, len(cfg.Schedules))
 	for _, sched := range cfg.Schedules {
 		sched.RuleID = strings.TrimSpace(sched.RuleID)
+		sched.TaskType = strings.TrimSpace(sched.TaskType)
+		if sched.TaskType == "" {
+			sched.TaskType = ScheduleTaskOrganize
+		}
+		sched.ScanScope = strings.TrimSpace(sched.ScanScope)
+		// 预扫描任务不绑定整理规则，不受规则删除影响。
+		if sched.TaskType == ScheduleTaskPrescan {
+			sched.RuleID = ""
+			seen[sched.ID] = true
+			out = append(out, sched)
+			continue
+		}
 		// 规则已被删除的孤儿定时任务不再保留，保证每条任务都对应一条有效规则。
 		if !validRules[sched.RuleID] {
 			continue

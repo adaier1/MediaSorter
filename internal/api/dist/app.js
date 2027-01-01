@@ -80,8 +80,9 @@
     storages:  { title: '存储后端', crumb: '存储', sub: '管理本地、WebDAV 与 SMB 存储后端。' },
     rules:     { title: '整理规则', crumb: '整理规则', sub: '配置归档路径模板与重名处理策略。' },
     scan:      { title: '扫描与整理', crumb: '扫描与整理', sub: '扫描媒体目录并执行整理归档。' },
-    schedule:  { title: '定时任务', crumb: '定时任务', sub: '为每条整理规则配置独立的定时任务，到点只执行所选规则。' },
+    schedule:  { title: '定时任务', crumb: '定时任务', sub: '整理任务按绑定规则归档文件；预扫描任务可选择文件夹只预热缓存。' },
     ai:        { title: '识别设置', crumb: '识别设置', sub: '配置识别模型、目录名补片名与 TMDB 片名校验。' },
+    cache:     { title: '缓存设置', crumb: '缓存设置', sub: '配置文件扫描缓存与 AI 解析缓存：开关、保存时间、容量与缺失确认。' },
     logs:      { title: '日志', crumb: '日志', sub: '查看系统运行与文件整理日志，最多保留最近 500 条。' },
     settings:  { title: '设置', crumb: '设置', sub: '管理 Web 控制台登录账号与密码。' },
   };
@@ -116,6 +117,7 @@
       case 'scan': loadScanPage(); break;
       case 'schedule': loadSchedule(); break;
       case 'ai': loadAI(); loadTMDB(); break;
+      case 'cache': loadCacheSettings(); if (cacheTabState === 'content') loadCacheContent(); if (cacheTabState === 'tmdb') loadTMDBCache(); break;
       case 'logs': loadLogs(); break;
       case 'settings': loadAuthSettings(); break;
     }
@@ -124,6 +126,7 @@
   // ---------- 总览 ----------
   async function loadDashboard() {
     try {
+      loadCacheStats();
       const st = await api('/status');
       $('#statStorages').textContent = st.storages ?? '-';
       $('#statRules').textContent = st.rules ?? '-';
@@ -166,6 +169,96 @@
       loadRecentActivity();
     } catch (e) { toast('加载状态失败: ' + e.message, false); }
   }
+
+  // ---------- 总览：缓存管理 ----------
+  function formatCacheBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+  function formatRate(rate) {
+    return (Number(rate || 0) * 100).toFixed(1) + '%';
+  }
+  async function loadCacheStats() {
+    try {
+      const st = await api('/cache/stats');
+      $('#cacheOverallRate').textContent = st.enabled ? formatRate(st.overall_hit_rate) : '已关闭';
+      $('#cacheSize').textContent = st.enabled ? formatCacheBytes(st.database_size) : '—';
+      // 文件扫描缓存
+      const fs = st.file_scan || {};
+      const scanOn = st.enabled && fs.enabled;
+      $('#cacheScanBadge').textContent = st.enabled ? (scanOn ? '启用' : '关闭') : '关闭';
+      $('#cacheScanBadge').className = 'badge ' + (scanOn ? 'green' : 'gray');
+      $('#cacheScanRate').textContent = scanOn ? formatRate(fs.hit_rate) : '—';
+      $('#cacheScanRecords').textContent = scanOn ? String(fs.records || 0) : '—';
+      $('#cacheScanSkipped').textContent = scanOn ? `${fs.unchanged_files || 0} / ${fs.total_files || 0}` : '—';
+      $('#cacheScanMissing').textContent = scanOn ? String(fs.missing_files || 0) : '—';
+      // AI 解析缓存
+      const ap = st.ai_parse || {};
+      const parseOn = st.enabled && ap.enabled;
+      $('#cacheParseBadge').textContent = st.enabled ? (parseOn ? '启用' : '关闭') : '关闭';
+      $('#cacheParseBadge').className = 'badge ' + (parseOn ? 'green' : 'gray');
+      $('#cacheParseRate').textContent = parseOn ? formatRate(ap.hit_rate) : '—';
+      $('#cacheParseRecords').textContent = parseOn ? String(ap.entries || 0) : '—';
+      $('#cacheParseHits').textContent = parseOn ? `${ap.hits || 0} / ${ap.misses || 0}` : '—';
+      $('#cacheParseInference').textContent = parseOn ? String(ap.inferences || 0) : '—';
+      // 远程元数据缓存
+      const md = st.metadata || {};
+      const metaOn = st.enabled && md.enabled;
+      $('#cacheMetaBadge').textContent = st.enabled ? (metaOn ? '启用' : '关闭') : '关闭';
+      $('#cacheMetaBadge').className = 'badge ' + (metaOn ? 'green' : 'gray');
+      $('#cacheMetaRate').textContent = metaOn ? formatRate(md.hit_rate) : '—';
+      $('#cacheMetaRecords').textContent = metaOn ? String(md.entries || 0) : '—';
+      $('#cacheMetaTtl').textContent = metaOn ? (md.ttl_seconds > 0 ? Math.round(md.ttl_seconds / 60) + ' 分钟' : '不缓存') : '—';
+      $('#cacheMetaFallbacks').textContent = metaOn ? String(md.fallbacks || 0) : '—';
+      $('#cacheRuns').textContent = st.enabled ? String(fs.runs || 0) : '—';
+      const hint = $('#cacheManageHint');
+      if (!st.enabled) {
+        hint.textContent = '缓存系统已在「缓存设置」中关闭；开启后此处展示命中率与容量，可按需清理或重建。';
+      } else {
+        const last = fs.last_run ? String(fs.last_run).replace('T', ' ').slice(5, 16) : '暂无';
+        hint.textContent = `最近扫描批次 ${last} · 清理与重建不会触碰媒体文件。`;
+      }
+    } catch (e) { /* 静默失败，避免影响总览其他数据 */ }
+  }
+  $('#btnCacheRefresh').addEventListener('click', async () => {
+    await loadCacheStats();
+    toast('缓存统计已刷新');
+  });
+  $('#cacheClearTrigger').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willShow = $('#cacheClearPanel').classList.contains('hidden');
+    $$('.cs-panel').forEach((p) => p.classList.add('hidden'));
+    $('#cacheClearPanel').classList.toggle('hidden', !willShow);
+  });
+  $('#cacheClearPanel').addEventListener('click', (e) => {
+    const opt = e.target.closest('.cs-option');
+    if (!opt) return;
+    $('#cacheClearScope').value = opt.dataset.value;
+    $('#cacheClearText').textContent = opt.textContent.trim();
+    $$('#cacheClearPanel .cs-option').forEach((o) => o.classList.toggle('selected', o === opt));
+    $('#cacheClearPanel').classList.add('hidden');
+  });
+  $('#btnCacheClear').addEventListener('click', async () => {
+    const scope = $('#cacheClearScope').value || 'all';
+    const label = $('#cacheClearText').textContent.trim();
+    if (!(await appConfirm(`确定清理「${label}」？索引与解析结果将重新建立，媒体文件不受影响。`, { title: '清理缓存', okText: '确定清理' }))) return;
+    try {
+      const res = await api('/cache/clear', { method: 'POST', body: { scope } });
+      toast(res.message || '缓存已清理');
+      loadCacheStats();
+    } catch (e) { toast(e.message, false); }
+  });
+  $('#btnCacheRebuild').addEventListener('click', async () => {
+    if (!(await appConfirm('将清空全部缓存并启动一次只读预扫描重建索引，不会移动或删除媒体文件。确定继续？', { title: '重建缓存', okText: '开始重建' }))) return;
+    try {
+      await api('/cache/clear', { method: 'POST', body: { scope: 'all' } });
+      const res = await api('/prescan', { method: 'POST', body: {} });
+      toast(res.message || '预扫描已在后台启动');
+      loadCacheStats();
+    } catch (e) { toast(e.message, false); }
+  });
 
   async function loadRecentActivity() {
     try {
@@ -1008,8 +1101,9 @@
     if (!$('#ruActionWrap').contains(e.target)) $('#ruActionPanel').classList.add('hidden');
     if (!$('#ruMediaTypeWrap').contains(e.target)) $('#ruMediaTypePanel').classList.add('hidden');
     if (!$('#pickStorageWrap').contains(e.target)) $('#pickStoragePanel').classList.add('hidden');
-    if (!$('#schRuleWrap').contains(e.target)) $('#schRulePanel').classList.add('hidden');
-    if (!$('#stTypeWrap').contains(e.target)) $('#stTypePanel').classList.add('hidden');
+if (!$('#schRuleWrap').contains(e.target)) $('#schRulePanel').classList.add('hidden');
+if (!$('#stTypeWrap').contains(e.target)) $('#stTypePanel').classList.add('hidden');
+if (!$('#cacheClearWrap').contains(e.target)) $('#cacheClearPanel').classList.add('hidden');
   });
   $('#extPanel').querySelector('[data-ext-all]').addEventListener('click', () => {
     selectedExts = [...COMMON_EXTS]; renderExtOptions();
@@ -1217,7 +1311,8 @@
   }
   async function openPicker(target) {
     pickerTarget = target || 'source';
-    $('#pickerTitle').textContent = pickerTarget === 'target' ? '选择目标目录' : '选择整理目录';
+    $('#pickerTitle').textContent = pickerTarget === 'target' ? '选择目标目录'
+      : (pickerTarget === 'prescan' ? '选择预扫描目录' : '选择整理目录');
     $('#modalPicker').classList.remove('hidden');
     try {
       const storages = await api('/storages');
@@ -1235,7 +1330,8 @@
         return;
       }
       // 优先定位到该规则当前已选目录，用户打开时能直接看到自己原来选了什么。
-      const currentRaw = (pickerTarget === 'target' ? $('#ruMoveTo').value : $('#ruSourceDir').value).trim();
+      const currentRaw = (pickerTarget === 'target' ? $('#ruMoveTo').value
+        : (pickerTarget === 'prescan' ? $('#schScanScope').value : $('#ruSourceDir').value)).trim();
       const parsed = parseStoredPath(currentRaw);
       let initialStorage = enabled[0].id;
       let initialPath = '/';
@@ -1322,6 +1418,7 @@
   }
   $('#btnPickSourceDir').addEventListener('click', () => openPicker('source'));
   $('#btnPickTargetDir').addEventListener('click', () => openPicker('target'));
+  $('#btnPickScanScope').addEventListener('click', () => openPicker('prescan'));
   $('#btnPickConfirm').addEventListener('click', () => {
     if (!pickerStorage) { toast('请先选择存储', false); return; }
     const val = pickerPath && pickerPath !== '/' ? pickerStorage + ':' + pickerPath : pickerStorage + ':/';
@@ -1329,8 +1426,13 @@
       $('#ruMoveTo').value = val;
       updateTargetDirText();
     } else {
-      $('#ruSourceDir').value = val;
-      updateSourceDirText();
+      if (pickerTarget === 'prescan') {
+        $('#schScanScope').value = val;
+        updateSchScanScopeText();
+      } else {
+        $('#ruSourceDir').value = val;
+        updateSourceDirText();
+      }
     }
     $('#modalPicker').classList.add('hidden');
   });
@@ -1454,13 +1556,27 @@
       $('#schTimeLabel').textContent = '间隔时长（时 : 分）';
       $('#schTimeDisplay').textContent = `${pad2(Math.floor(mins / 60))}:${pad2(mins % 60)}`;
       $('#schTimeDesc').textContent = `每隔 ${formatIntervalText(mins)}执行一次`;
-      $('#schTriggerHint').textContent = '启用后将从保存时刻开始计时，每隔所选时长自动执行绑定的整理规则。';
+      $('#schTriggerHint').textContent = scheduleDraft.taskType === 'prescan'
+        ? '启用后将从保存时刻开始计时，每隔所选时长自动执行预扫描。'
+        : '启用后将从保存时刻开始计时，每隔所选时长自动执行绑定的整理规则。';
     } else {
       $('#schTimeLabel').textContent = '每天执行时间';
       $('#schTimeDisplay').textContent = scheduleDraft.dailyTime;
       $('#schTimeDesc').textContent = `每天 ${scheduleDraft.dailyTime} 执行一次`;
-      $('#schTriggerHint').textContent = '将在每天的所选时间自动执行绑定的整理规则。';
+      $('#schTriggerHint').textContent = scheduleDraft.taskType === 'prescan'
+        ? '将在每天的所选时间自动执行预扫描，刷新缓存索引。'
+      : '将在每天的所选时间自动执行绑定的整理规则。';
     }
+  }
+  function scanScopeLabel(scope) {
+    const raw = String(scope || '').trim();
+    if (!raw) return '全部存储';
+    const p = parseStoredPath(raw);
+    if (!p) return raw;
+    return `${p.name} · ${p.displayPath}`;
+  }
+  function updateSchScanScopeText() {
+    $('#schScanScopeText').textContent = scanScopeLabel($('#schScanScope').value);
   }
   function scheduleRuleDesc(r) {
     const type = r.media_type === 'movie' ? '仅电影' : (r.media_type === 'episode' ? '仅剧集' : '自动识别');
@@ -1490,27 +1606,54 @@
     renderScheduleRulePreview();
   }
   function openScheduleModal(s) {
-    if (!ruleCache.length) {
+    editingSchedule = s || null;
+    const taskType = s
+      ? (s.task_type === 'prescan' ? 'prescan' : 'organize')
+      : (scheduleDraft?.taskType === 'prescan' ? 'prescan' : 'organize');
+    if (taskType === 'organize' && !ruleCache.length) {
       toast('请先在「整理规则」中创建一条整理规则', false);
       return;
     }
-    editingSchedule = s || null;
-    $('#scheduleModalTitle').textContent = s ? '编辑定时任务' : '新建定时任务';
+    $('#scheduleModalTitle').textContent = s ? '编辑定时任务' : (taskType === 'prescan' ? '新建预扫描任务' : '新建定时任务');
     $('#schName').value = s?.name || '';
+    $('#schScanScope').value = s?.scan_scope || '';
     $('#schRulePanel').innerHTML = ruleCache.map((r) =>
       `<div class="cs-option" data-value="${esc(r.id)}">${esc(r.name || r.id)}${r.enabled ? '' : '（已停用）'}</div>`).join('');
     const initial = (s && ruleCache.some((r) => r.id === s.rule_id)) ? s.rule_id
       : (ruleCache.find((r) => r.enabled) || ruleCache[0]).id;
-    setSchRule(initial);
+    setSchRule(initial || '');
     scheduleDraft = {
+      taskType,
       triggerType: s?.trigger_type === 'interval' ? 'interval' : 'daily',
       dailyTime: s?.daily_time || dailyFromCron(s?.cron) || '03:00',
       intervalMinutes: Number(s?.interval_minutes) > 0 ? Number(s.interval_minutes) : 60,
     };
     $('#schEnabled').checked = s ? !!s.enabled : true;
+    updateSchScanScopeText();
+    syncScheduleTaskTypeUI();
     renderScheduleRulePreview();
     renderScheduleTimeCard();
     $('#modalSchedule').classList.remove('hidden');
+  }
+  function syncScheduleTaskTypeUI() {
+    const prescan = scheduleDraft.taskType === 'prescan';
+    $$('#schTaskTypeTabs .trigger-tab').forEach((b) => {
+      const active = b.dataset.taskType === scheduleDraft.taskType;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    $('#schRuleField').classList.toggle('hidden', prescan);
+    $('#schRulePreview').classList.toggle('hidden', prescan);
+    $('#schScanScopeField').classList.toggle('hidden', !prescan);
+    $('#schPrescanHint').classList.toggle('hidden', !prescan);
+    $('#schNameLabel').textContent = prescan ? '任务名称（可选，留空显示「预扫描」）' : '任务名称（可选，留空显示关联规则名）';
+    $('#schName').placeholder = prescan ? '如：每日预扫描缓存' : '如：夜间整理电影';
+    $('#schTaskTypeHint').textContent = prescan
+      ? '只遍历并更新缓存，不移动或重命名文件，无需绑定整理规则。'
+      : '按绑定的整理规则扫描并归档文件。';
+    $('#schTriggerHint').textContent = prescan
+      ? '将在所选时间自动执行预扫描，刷新缓存索引。'
+      : '将在所选时间自动执行绑定的整理规则。';
   }
   async function loadSchedule() {
     try {
@@ -1522,20 +1665,23 @@
       }
       const tbody = $('#scheduleTable tbody');
       if (!scheduleCache.length) {
-        tbody.innerHTML = '<tr><td colspan="7" class="rule-empty">暂无定时任务，点击右上角「新建定时任务」并选择一条整理规则</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="rule-empty">暂无定时任务，点击右上角「新建定时任务」，任务类型可选整理或预扫描</td></tr>';
         return;
       }
       tbody.innerHTML = scheduleCache.map((s) => {
+        const prescan = s.task_type === 'prescan';
         const rule = ruleCache.find((r) => r.id === s.rule_id);
         const plan = schedulePlan(s);
-        const taskTitle = s.name || (rule ? rule.name || rule.id : '（整理规则不存在）');
-        const taskSub = rule
+        const taskTitle = s.name || (prescan ? '预扫描' : (rule ? rule.name || rule.id : '（整理规则不存在）'));
+        const taskSub = prescan
+          ? `<span class="badge blue">预扫描</span> ${esc(scanScopeLabel(s.scan_scope))} · 只更新缓存，不移动文件`
+          : (rule
           ? (s.name ? `规则：${esc(rule.name || rule.id)} · ${esc(scheduleRuleDesc(rule))}` : esc(scheduleRuleDesc(rule)))
-          : '关联整理规则不存在';
+          : '关联整理规则不存在');
         let statusHtml;
         if (s.running) statusHtml = '<span class="badge blue">执行中</span>';
         else if (!s.enabled) statusHtml = '<span class="badge gray">已停用</span>';
-        else if (!rule || !rule.enabled) statusHtml = '<span class="badge yellow">已启用 · 规则已停用</span>';
+        else if (!prescan && (!rule || !rule.enabled)) statusHtml = '<span class="badge yellow">已启用 · 规则已停用</span>';
         else statusHtml = '<span class="badge green">已启用</span>';
         const next = s.enabled ? scheduleTime(s.next_run) : '';
         const last = scheduleTime(s.last_run);
@@ -1567,7 +1713,9 @@
         try {
           await api('/schedules/' + encodeURIComponent(sc.id), { method: 'PUT', body: {
             name: sc.name || '',
+            task_type: sc.task_type || 'organize',
             rule_id: sc.rule_id,
+            scan_scope: sc.scan_scope || '',
             enabled: cb.checked,
             trigger_type: sc.trigger_type,
             daily_time: sc.daily_time || '',
@@ -1581,6 +1729,13 @@
       tbody.querySelectorAll('[data-sch-run]').forEach((b) => b.addEventListener('click', async () => {
         const sc = scheduleCache.find((x) => x.id === b.dataset.schRun);
         if (!sc) return;
+        if (sc.task_type === 'prescan') {
+          try {
+            await api('/prescan', { method: 'POST', body: { scope: sc.scan_scope || '' } });
+            toast('已启动预扫描：' + scanScopeLabel(sc.scan_scope));
+          } catch (e) { toast(e.message, false); }
+          return;
+        }
         const rule = ruleCache.find((r) => r.id === sc.rule_id);
         if (!rule) { toast('关联整理规则不存在', false); return; }
         if (!rule.enabled) { toast('关联规则已停用，请先启用该规则', false); return; }
@@ -1605,12 +1760,15 @@
     if (!ruleCache.length) {
       try { ruleCache = await api('/rules'); } catch (e) { /* 忽略 */ }
     }
-    if (!ruleCache.length) {
-      toast('请先在「整理规则」中创建一条整理规则', false);
-      return;
-    }
+    try { storageCache = storageCache.length ? storageCache : await api('/storages'); } catch (e) { /* 忽略 */ }
+    scheduleDraft = { ...(scheduleDraft || {}), taskType: 'organize' };
     openScheduleModal(null);
   });
+  $$('#schTaskTypeTabs .trigger-tab').forEach((b) => b.addEventListener('click', () => {
+    scheduleDraft.taskType = b.dataset.taskType;
+    syncScheduleTaskTypeUI();
+    renderScheduleTimeCard();
+  }));
   $('#schRuleTrigger').addEventListener('click', (e) => {
     e.stopPropagation();
     const willShow = $('#schRulePanel').classList.contains('hidden');
@@ -1739,11 +1897,16 @@
   });
 
   $('#btnSaveSchedule').addEventListener('click', async () => {
-    const ruleId = $('#schRule').value;
-    if (!ruleId) { toast('请选择要绑定的整理规则', false); return; }
+    const taskType = scheduleDraft.taskType === 'prescan' ? 'prescan' : 'organize';
+    const ruleId = taskType === 'prescan' ? '' : $('#schRule').value;
+    if (taskType === 'organize' && !ruleId) { toast('请选择要绑定的整理规则', false); return; }
+    const scanScope = taskType === 'prescan' ? $('#schScanScope').value.trim() : '';
+    if (taskType === 'prescan' && !scanScope) { toast('请选择预扫描的文件夹', false); return; }
     const body = {
       name: $('#schName').value.trim(),
+      task_type: taskType,
       rule_id: ruleId,
+      scan_scope: scanScope,
       enabled: $('#schEnabled').checked,
       trigger_type: scheduleDraft.triggerType,
     };
@@ -1888,6 +2051,332 @@
       toast('已保存目录名补片名规则');
       await loadAI();
     } catch (e) { toast(e.message, false); }
+  });
+
+  // ---------- 缓存设置 ----------
+  let cacheConfigCache = null;
+  const cacheFileSubIDs = ['cacheFileIncremental', 'cacheFilePersist', 'cacheFileDetectMissing', 'cacheVerifyHours', 'cacheMissingRetention'];
+  const cacheParseSubIDs = ['cacheParsePersist', 'cacheParseRule', 'cacheParseOnnx', 'cacheMaxEntries', 'cacheRetentionDays'];
+  const cacheMetaSubIDs = ['cacheMetaPersist', 'cacheMetaTtlMinutes'];
+  const cacheTMDBSubIDs = ['cacheTMDBPersist'];
+  function syncCacheFormState() {
+    const masterOn = $('#cacheEnabled').checked;
+    const fileOn = masterOn && $('#cacheFileEnabled').checked;
+    const parseOn = masterOn && $('#cacheParseEnabled').checked;
+    const metaOn = masterOn && $('#cacheMetaEnabled').checked;
+    const tmdbOn = masterOn && $('#cacheTMDBEnabled').checked;
+    const apply = (id, enabled) => {
+      const el = $('#' + id);
+      el.disabled = !enabled;
+      const row = el.closest('.switch-row');
+      if (row) row.classList.toggle('disabled', !enabled);
+    };
+    apply('cacheFileEnabled', masterOn);
+    apply('cacheParseEnabled', masterOn);
+    apply('cacheMetaEnabled', masterOn);
+    apply('cacheTMDBEnabled', masterOn);
+    cacheFileSubIDs.forEach((id) => apply(id, fileOn));
+    cacheParseSubIDs.forEach((id) => apply(id, parseOn));
+    cacheMetaSubIDs.forEach((id) => apply(id, metaOn));
+    cacheTMDBSubIDs.forEach((id) => apply(id, tmdbOn));
+    const badge = $('#cacheStatusBadge');
+    badge.className = 'badge ' + (masterOn ? 'green' : 'gray');
+    badge.textContent = masterOn ? '已启用' : '已关闭';
+  }
+  async function loadCacheSettings() {
+    try {
+      const cfg = await api('/config');
+      const c = cfg.cache || {};
+      cacheConfigCache = c;
+      const fs = c.file_scan || {};
+      const ap = c.ai_parse || {};
+      const md = c.metadata || {};
+      const tc = c.tmdb || {};
+      $('#cacheEnabled').checked = c.enabled !== false;
+      $('#cacheFileEnabled').checked = fs.enabled !== false;
+      $('#cacheFileIncremental').checked = fs.incremental !== false;
+      $('#cacheFilePersist').checked = fs.persist !== false;
+      $('#cacheFileDetectMissing').checked = fs.detect_missing !== false;
+      $('#cacheVerifyHours').value = String(Math.round((Number(fs.verify_interval || 0) / 3600) * 100) / 100);
+      $('#cacheMissingRetention').value = String(Number(fs.missing_retention_days || 0));
+      $('#cacheParseEnabled').checked = ap.enabled !== false;
+      $('#cacheParsePersist').checked = ap.persist !== false;
+      $('#cacheParseRule').checked = ap.cache_rule_parser !== false;
+      $('#cacheParseOnnx').checked = ap.cache_onnx_parser !== false;
+      $('#cacheMaxEntries').value = String(Number(ap.max_entries ?? 100000));
+      // 保存天数改为固定档位（30/60/90/永久）；旧配置里的自定义天数就近归入档位，保存后写回档位值。
+      {
+        const rd = Number(ap.retention_days || 0);
+        const rdPick = rd <= 0 ? 0 : (rd <= 30 ? 30 : rd <= 60 ? 60 : 90);
+        $('#cacheRetentionDays').value = String(rdPick);
+      }
+      $('#cacheMetaEnabled').checked = md.enabled !== false;
+      $('#cacheMetaPersist').checked = md.persist !== false;
+      $('#cacheMetaTtlMinutes').value = String(Math.round(Number(md.ttl_seconds ?? 3600) / 60));
+      $('#cacheTMDBEnabled').checked = tc.enabled !== false;
+      $('#cacheTMDBPersist').checked = tc.persist !== false;
+      syncCacheFormState();
+    } catch (e) { toast(e.message, false); }
+  }
+  ['cacheEnabled', 'cacheFileEnabled', 'cacheParseEnabled'].forEach((id) => {
+    $('#' + id).addEventListener('change', syncCacheFormState);
+  });
+  $('#cacheMetaEnabled').addEventListener('change', syncCacheFormState);
+  $('#cacheTMDBEnabled').addEventListener('change', syncCacheFormState);
+  function readCacheNumber(id, label, integer) {
+    const raw = $('#' + id).value.trim();
+    const n = Number(raw);
+    if (raw === '' || !Number.isFinite(n) || n < 0 || (integer && !Number.isInteger(n))) {
+      toast(label + (integer ? '需为不小于 0 的整数' : '需为不小于 0 的数字'), false);
+      return null;
+    }
+    return n;
+  }
+  // 每张卡片只提交自己的缓存配置段；服务端按段合并，未保存的其他卡片保持原值。
+  async function saveCachePatch(patch, message) {
+    try {
+      await api('/config', { method: 'PUT', body: { cache: patch } });
+      cacheConfigCache = { ...(cacheConfigCache || {}), ...patch };
+      toast(message);
+    } catch (e) { toast(e.message, false); }
+  }
+  $('#btnSaveCacheSystem').addEventListener('click', () => saveCachePatch(
+    { enabled: $('#cacheEnabled').checked }, '已保存缓存系统总开关',
+  ));
+  $('#btnSaveCacheTMDB').addEventListener('click', () => saveCachePatch({
+    tmdb: {
+      enabled: $('#cacheTMDBEnabled').checked,
+      persist: $('#cacheTMDBPersist').checked,
+    },
+  }, '已保存 TMDB 缓存设置'));
+  $('#btnSaveCacheFile').addEventListener('click', () => {
+    const verifyHours = readCacheNumber('cacheVerifyHours', '强制完整核对间隔', false);
+    if (verifyHours === null) return;
+    const missingDays = readCacheNumber('cacheMissingRetention', '缺失记录保留天数', true);
+    if (missingDays === null) return;
+    saveCachePatch({
+      file_scan: {
+        enabled: $('#cacheFileEnabled').checked,
+        incremental: $('#cacheFileIncremental').checked,
+        persist: $('#cacheFilePersist').checked,
+        verify_interval: Math.round(verifyHours * 3600),
+        detect_missing: $('#cacheFileDetectMissing').checked,
+        missing_retention_days: missingDays,
+      },
+    }, '已保存文件扫描缓存设置');
+  });
+  $('#btnSaveCacheParse').addEventListener('click', () => {
+    const maxEntries = readCacheNumber('cacheMaxEntries', '最大缓存记录数', true);
+    if (maxEntries === null) return;
+    const retentionDays = readCacheNumber('cacheRetentionDays', '解析记录保存天数', true);
+    if (retentionDays === null) return;
+    const curAP = (cacheConfigCache || {}).ai_parse || {};
+    saveCachePatch({
+      ai_parse: {
+        enabled: $('#cacheParseEnabled').checked,
+        persist: $('#cacheParsePersist').checked,
+        cache_rule_parser: $('#cacheParseRule').checked,
+        cache_onnx_parser: $('#cacheParseOnnx').checked,
+        invalidate_on_model_change: curAP.invalidate_on_model_change !== false,
+        max_entries: maxEntries,
+        retention_days: retentionDays,
+      },
+    }, '已保存 AI 解析缓存设置');
+  });
+  $('#btnSaveCacheMeta').addEventListener('click', () => {
+    const metaTtlMinutes = readCacheNumber('cacheMetaTtlMinutes', '元数据有效期', true);
+    if (metaTtlMinutes === null) return;
+    saveCachePatch({
+      metadata: {
+        enabled: $('#cacheMetaEnabled').checked,
+        persist: $('#cacheMetaPersist').checked,
+        ttl_seconds: metaTtlMinutes * 60,
+      },
+    }, '已保存 WebDAV / SMB 元数据缓存设置');
+  });
+
+  // ---------- 缓存设置：分区导航与缓存内容 ----------
+  let cacheTabState = 'settings';
+  const CACHE_STATUS_LABELS = {
+    pending: '待处理', processing: '整理中', completed: '已完成整理',
+    unchanged: '未变化跳过', missing: '已确认缺失', failed: '失败待重试', discovered: '已发现',
+  };
+  function switchCacheTab(name) {
+    cacheTabState = name;
+    const onSettings = name === 'settings';
+    const onContent = name === 'content';
+    const onTMDB = name === 'tmdb';
+    $('#cachePaneSettings').classList.toggle('hidden', !onSettings);
+    $('#cachePaneContent').classList.toggle('hidden', !onContent);
+    $('#cachePaneTMDB').classList.toggle('hidden', !onTMDB);
+    $('#cacheTabSettings').classList.toggle('active', onSettings);
+    $('#cacheTabSettings').setAttribute('aria-selected', String(onSettings));
+    $('#cacheTabContent').classList.toggle('active', onContent);
+    $('#cacheTabContent').setAttribute('aria-selected', String(onContent));
+    $('#cacheTabTMDB').classList.toggle('active', onTMDB);
+    $('#cacheTabTMDB').setAttribute('aria-selected', String(onTMDB));
+    if (onContent) { loadCacheContent(); loadCacheEntries(); }
+    if (onTMDB) loadTMDBCache();
+  }
+  $('#cacheTabSettings').addEventListener('click', () => switchCacheTab('settings'));
+  $('#cacheTabContent').addEventListener('click', () => switchCacheTab('content'));
+  $('#cacheTabTMDB').addEventListener('click', () => switchCacheTab('tmdb'));
+  async function loadCacheContent() {
+    try {
+      const st = await api('/cache/stats');
+      const fs = st.file_scan || {};
+      const statusEl = $('#ccStatus');
+      statusEl.className = 'badge ' + (st.enabled ? 'green' : 'gray');
+      statusEl.textContent = st.enabled ? '已启用' : '已关闭';
+      $('#ccSize').textContent = st.enabled ? formatCacheBytes(st.database_size) : '—';
+      $('#ccRate').textContent = st.enabled ? formatRate(st.overall_hit_rate) : '—';
+      $('#ccRuns').textContent = st.enabled ? String(fs.runs || 0) : '—';
+      const last = fs.last_run ? String(fs.last_run).replace('T', ' ').slice(5, 16) : '暂无';
+      $('#ccLastRun').textContent = st.enabled ? last : '—';
+    } catch (e) { toast(e.message, false); }
+  }
+  $('#btnCacheContentRefresh').addEventListener('click', async () => {
+    await loadCacheContent();
+    toast('缓存内容已刷新');
+  });
+
+  // ---------- 缓存内容：条目明细 ----------
+  const cacheEntryState = { source: 'all', q: '', offset: 0, limit: 50 };
+  function cacheEntrySourceLabel(it) {
+    if (it.source === 'ai_parse') return it.engine === 'onnx' ? 'AI 解析 · 模型' : 'AI 解析 · 规则';
+    return it.source === 'file_scan' ? '文件扫描' : '元数据缓存';
+  }
+  function cacheEntrySourceClass(it) {
+    return it.source === 'ai_parse' ? 'blue' : (it.source === 'file_scan' ? 'green' : 'gray');
+  }
+  function cacheEntryNameCell(it) {
+    const name = esc(it.title || it.file_name || '—');
+    const type = it.media_type === 'movie' ? '电影' : (it.media_type === 'episode' ? '剧集' : '');
+    const badge = type ? `<span class="badge ${type === '电影' ? 'blue' : 'green'}" style="margin-left:6px">${type}</span>` : '';
+    const bits = [];
+    if (it.year) bits.push(String(it.year));
+    if (it.season) bits.push(`S${String(it.season).padStart(2, '0')}${it.episode ? 'E' + String(it.episode).padStart(2, '0') : ''}`);
+    const sub = bits.length ? `<div class="cc-entry-sub">${esc(bits.join(' · '))}</div>` : '';
+    return `${name}${badge}${sub}`;
+  }
+  function cacheEntryDetailCell(it) {
+    const lines = [];
+    if (it.status) lines.push('状态 ' + esc(CACHE_STATUS_LABELS[it.status] || it.status));
+    if (it.hit_count) lines.push(`命中 ${it.hit_count} 次`);
+    if (it.backend) lines.push(esc(String(it.backend).toUpperCase()));
+    if (it.file_size) lines.push(formatCacheBytes(it.file_size));
+    return lines.length ? lines.join('<br>') : '—';
+  }
+  function renderCacheEntryRows(items) {
+    const body = $('#cacheEntryTable tbody');
+    body.innerHTML = items.length ? items.map((it) => `<tr>
+      <td>${cacheEntryNameCell(it)}</td>
+      <td><span class="badge ${cacheEntrySourceClass(it)}">${cacheEntrySourceLabel(it)}</span></td>
+      <td>${esc(it.file_name || '—')}</td>
+      <td>${esc((it.updated_at || '').replace('T', ' ').slice(0, 16))}</td>
+      <td>${cacheEntryDetailCell(it)}</td>
+    </tr>`).join('') : '<tr><td colspan="5" class="cc-entry-empty">暂无缓存条目</td></tr>';
+  }
+  async function loadCacheEntries() {
+    const s = cacheEntryState;
+    try {
+      const res = await api(`/cache/entries?source=${encodeURIComponent(s.source)}&q=${encodeURIComponent(s.q)}&limit=${s.limit}&offset=${s.offset}`);
+      renderCacheEntryRows(res.items || []);
+      const total = res.total || 0;
+      $('#cacheEntryCount').textContent = total
+        ? `共 ${total} 条 · 第 ${s.offset + 1}-${Math.min(s.offset + s.limit, total)} 条`
+        : '暂无缓存条目';
+      $('#btnCacheEntryPrev').disabled = s.offset <= 0;
+      $('#btnCacheEntryNext').disabled = s.offset + s.limit >= total;
+    } catch (e) { toast(e.message, false); }
+  }
+  $('#cacheEntrySourceTrigger').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willShow = $('#cacheEntrySourcePanel').classList.contains('hidden');
+    $$('.cs-panel').forEach((p) => p.classList.add('hidden'));
+    $('#cacheEntrySourcePanel').classList.toggle('hidden', !willShow);
+  });
+  $('#cacheEntrySourcePanel').addEventListener('click', (e) => {
+    const opt = e.target.closest('.cs-option');
+    if (!opt) return;
+    cacheEntryState.source = opt.dataset.value;
+    cacheEntryState.offset = 0;
+    $('#cacheEntrySourceText').textContent = opt.textContent.trim();
+    $$('#cacheEntrySourcePanel .cs-option').forEach((o) => o.classList.toggle('selected', o === opt));
+    $('#cacheEntrySourcePanel').classList.add('hidden');
+    loadCacheEntries();
+  });
+  let cacheEntrySearchTimer = null;
+  $('#cacheEntrySearch').addEventListener('input', () => {
+    clearTimeout(cacheEntrySearchTimer);
+    cacheEntrySearchTimer = setTimeout(() => {
+      cacheEntryState.q = $('#cacheEntrySearch').value.trim();
+      cacheEntryState.offset = 0;
+      loadCacheEntries();
+    }, 400);
+  });
+  $('#btnCacheEntryRefresh').addEventListener('click', () => {
+    loadCacheEntries();
+  });
+  $('#btnCacheEntryPrev').addEventListener('click', () => {
+    cacheEntryState.offset = Math.max(0, cacheEntryState.offset - cacheEntryState.limit);
+    loadCacheEntries();
+  });
+  $('#btnCacheEntryNext').addEventListener('click', () => {
+    cacheEntryState.offset += cacheEntryState.limit;
+    loadCacheEntries();
+  });
+
+  // ---------- TMDB 缓存：已持久化的命中结果 ----------
+  const tmdbCacheState = { q: '', offset: 0, limit: 50 };
+  function renderTMDBCacheRows(items) {
+    const body = $('#tmdbCacheTable tbody');
+    body.innerHTML = items.length ? items.map((it) => {
+      const name = it.resolved_title || it.title || '—';
+      const sub = it.title && it.title !== name ? `<div class="cc-entry-sub">查询：${esc(it.title)}</div>` : '';
+      return `<tr>
+        <td>${esc(name)}${sub}</td>
+        <td>${it.year ? esc(String(it.year)) : '—'}</td>
+        <td>${esc(String(it.tmdb_id || '—'))}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="3" class="cc-entry-empty">暂无 TMDB 缓存</td></tr>';
+  }
+  async function loadTMDBCache() {
+    const s = tmdbCacheState;
+    try {
+      const res = await api(`/cache/tmdb?q=${encodeURIComponent(s.q)}&limit=${s.limit}&offset=${s.offset}`);
+      const total = res.total || 0;
+      if (total && s.offset >= total) {
+        s.offset = Math.max(0, Math.floor((total - 1) / s.limit) * s.limit);
+        return loadTMDBCache();
+      }
+      renderTMDBCacheRows(res.items || []);
+      $('#tmdbCacheCount').textContent = total
+        ? `共 ${total} 条 · 第 ${s.offset + 1}-${Math.min(s.offset + s.limit, total)} 条`
+        : '暂无 TMDB 缓存';
+      $('#btnTMDBCachePrev').disabled = s.offset <= 0;
+      $('#btnTMDBCacheNext').disabled = s.offset + s.limit >= total;
+    } catch (e) { toast(e.message, false); }
+  }
+  let tmdbCacheSearchTimer = null;
+  $('#tmdbCacheSearch').addEventListener('input', () => {
+    clearTimeout(tmdbCacheSearchTimer);
+    tmdbCacheSearchTimer = setTimeout(() => {
+      tmdbCacheState.q = $('#tmdbCacheSearch').value.trim();
+      tmdbCacheState.offset = 0;
+      loadTMDBCache();
+    }, 400);
+  });
+  $('#btnTMDBCacheRefresh').addEventListener('click', () => {
+    loadTMDBCache();
+  });
+  $('#btnTMDBCachePrev').addEventListener('click', () => {
+    tmdbCacheState.offset = Math.max(0, tmdbCacheState.offset - tmdbCacheState.limit);
+    loadTMDBCache();
+  });
+  $('#btnTMDBCacheNext').addEventListener('click', () => {
+    tmdbCacheState.offset += tmdbCacheState.limit;
+    loadTMDBCache();
   });
 
   // ---------- TMDB 设置 ----------
@@ -2068,6 +2557,7 @@
         b.className = 'seg-item' + (active ? ' active' : '');
         b.textContent = o.dataset.segLabel || o.textContent;
         b.addEventListener('click', () => {
+          if (el.disabled) return;
           if (el.value !== o.value) {
             el.value = o.value;
             el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -2084,9 +2574,18 @@
       get: () => cur,
       set: (nv) => { cur = nv; render(); },
     });
+    // 拦截 .disabled 赋值：缓存卡片开关关闭时隐藏的原生控件会被禁用，分段按钮需同步置灰
+    let curDisabled = el.disabled;
+    const syncDisabled = () => wrap.classList.toggle('seg-disabled', curDisabled);
+    Object.defineProperty(el, 'disabled', {
+      configurable: true,
+      get: () => curDisabled,
+      set: (nv) => { curDisabled = !!nv; syncDisabled(); },
+    });
+    syncDisabled();
     render();
   }
-  ['#tfLevels', '#tmdbLanguage', '#tmdbMediaType', '#ruMediaType'].forEach(enhanceSegmented);
+  ['#tfLevels', '#tmdbLanguage', '#tmdbMediaType', '#ruMediaType', '#cacheRetentionDays'].forEach(enhanceSegmented);
 
   // ---------- 主题切换 ----------
   const themeBtn = $('#btnTheme');

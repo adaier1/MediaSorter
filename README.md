@@ -11,13 +11,15 @@
 - **TMDB 片名校验与中文化**：提取片名后先查 The Movie Database，命中才继续整理、未命中则跳过该文件；英文片名可以选择自动替换为 TMDB 的中文字译名（可在 WebUI「识别设置 → TMDB」中自行填写 API Key，保存后无需重启即可生效）。如果没有配置 TMDB，则无法使用校验和替换功能，按模型识别出的名称直接重命名。
 - **多存储后端**：本地目录、WebDAV、SMB（NTLM 认证），可混合添加。
 - **自动扫描**：递归遍历存储中的视频文件（mkv/mp4/avi/ts/...），建立重名索引。
+- **扫描 / 解析缓存（SQLite）**：持久化文件扫描指纹与 AI 解析结果；未变化且上次已完成整理的文件直接跳过，相同输入与模型版本直接复用结构化解析结果，模型 / tokenizer / labels 变化自动换用新键，缓存故障自动降级原有流程，详见[扫描与解析缓存](#扫描与解析缓存sqlite)。
+- **WebDAV / SMB 元数据缓存**：持久化远程文件属性（大小 / 修改时间 / ETag）并减少重复 Stat / List 请求；远端短暂不可用时只读 Stat 可用缓存降级，完整遍历始终以真实远端为准，详见[扫描与解析缓存](#扫描与解析缓存sqlite)。
 - **重名转移**：按「规范化标题 + SxxExx（剧集）/ 标题 + 年份（电影）」识别重复，
   保留最新一份，其余移动到重名文件夹（可配置 move / skip / overwrite）。
 - **规则归档**：按标题、年份、分辨率、类型（电影/剧集）匹配规则，
   目标路径支持模板变量，剧集自动落入 `Title/Season N/` 目录结构。
-- **定时任务**：支持「每天定时触发」与「间隔触发」，每条定时任务绑定一条整理规则，防重入，可随时启停或编辑。
+- **定时任务**：支持「每天定时触发」与「间隔触发」；整理任务绑定一条整理规则，**预扫描任务**只遍历更新缓存、不移动文件，防重入，可随时启停或编辑。
 - **系统日志**：记录文件整理动作与关键系统事件（启动、扫描、规则/定时任务变更等），持久化保留最近 500 条，超出后自动删除最旧记录。
-- **现代 WebUI**：单页应用，苹果风格浅色 / 深色双主题（右上角一键切换），无需任何前端框架，覆盖总览 / 存储 / 整理规则 / 定时任务 / 识别设置 / 日志 / 设置。
+- **现代 WebUI**：单页应用，苹果风格浅色 / 深色双主题（右上角一键切换），无需任何前端框架，覆盖总览 / 存储 / 整理规则 / 定时任务 / 识别设置 / 缓存设置 / 日志 / 设置。
 - **登录鉴权**：打开页面先登录（默认 `admin` / `admin123`），账号密码可在「设置」页直接修改；密码以 bcrypt 哈希存储，详见[登录与安全](#登录与安全)。
 
 ## 界面截图
@@ -30,9 +32,17 @@
 | --- | --- |
 | ![定时任务](docs/screenshots/05-schedule.png) | ![日志](docs/screenshots/07-logs.png) |
 
-| 设置（登录账号） | 登录页（深色主题） |
+| 缓存设置 | 设置（登录账号） |
 | --- | --- |
-| ![设置](docs/screenshots/08-login-settings.png) | ![深色登录](docs/screenshots/10-login-dark.png) |
+| ![缓存设置](docs/screenshots/11-cache-settings.png) | ![设置](docs/screenshots/08-login-settings.png) |
+
+| 总览 · 缓存管理 |
+| --- |
+| ![总览缓存管理](docs/screenshots/12-dashboard-cache.png) |
+
+| 登录页（深色主题） |
+| --- |
+| ![深色登录](docs/screenshots/10-login-dark.png) |
 
 > 总览、存储、整理规则页的截图因包含真实媒体库数据与服务器地址，未随仓库发布。
 
@@ -94,6 +104,15 @@ TMDB 未命中的文件也会列出（标记「暂不整理」），点击其分
 
 在 WebUI「定时任务」中启用并填写 cron 表达式（标准 5 段，如 `0 3 * * *` 表示每天 03:00），
 或调用 `POST/PUT /api/schedules`。支持「立即执行」与启停。
+
+两类任务：
+
+| 任务类型 | 说明 |
+| --- | --- |
+| **整理任务** | 绑定一条整理规则，到点按规则扫描并归档文件（原有行为，兼容旧配置） |
+| **预扫描任务** | 遍历所选文件夹，提前填充文件扫描索引、AI 解析缓存与远程元数据缓存；**不移动、不重命名、不删除任何文件**，适合在整理任务前预热缓存 |
+
+预扫描任务无需绑定规则；在「新建定时任务」弹窗中把任务类型切换为「预扫描」即可，并**必须通过目录选择器指定扫描范围**（存储 + 文件夹，如 `local-media:/电影`），避免全量遍历远程存储。列表「▶」按钮对该任务只预扫描所选范围；也可用 `POST /api/prescan {"scope":"storageID:路径"}` 手动触发。
 
 ## 快速开始（Docker）
 
@@ -162,7 +181,7 @@ docker pull ghcr.io/adaier1/mediasorter:latest
 
 | 宿主机目录（默认） | 容器路径 | 说明 |
 | --- | --- | --- |
-| `./data` | `/data` | 应用数据：配置文件、系统日志、重名转移默认目录，不存放媒体文件 |
+| `./data` | `/data` | 应用数据：配置文件、系统日志、重名转移默认目录、SQLite 缓存库 `cache.db`（含 `-wal` / `-shm`），不存放媒体文件 |
 | `./models` | `/models` | 识别模型目录：放置 `.onnx` 模型及词表/标签文件 |
 | `./media` | `/media` | 本地媒体目录：整理规则的源目录与目标目录都在这里，读写挂载 |
 
@@ -179,6 +198,123 @@ docker pull ghcr.io/adaier1/mediasorter:latest
 | `MEDIASORTER_CONFIG` | 配置文件路径（默认 `/data/config.json`） |
 | `MEDIASORTER_DATA` | 数据目录（默认 `/data`） |
 | `TMDB_BASE_URL` | 可选，覆盖 TMDB API 地址（默认 `https://api.themoviedb.org/3`，可用于镜像或测试） |
+
+## 扫描与解析缓存（SQLite）
+
+文件扫描、AI 解析、TMDB 查询与远程元数据缓存共用同一个 SQLite 数据库（默认 `/data/cache.db`，位于持久化挂载目录）；左侧「识别设置」下方新增「**缓存设置**」页面，可配置开关、保存时间、容量与缺失确认，保存后立即生效：
+
+| 模块 | 作用 |
+| --- | --- |
+| **File Scan Cache** | 记录每个文件的存储 ID、规范化相对路径、大小、修改时间、ETag、指纹、扫描状态、最近扫描批次；`scan_runs` 记录每个扫描批次的统计与结果；未变化且上次已完成整理的文件不再重复解析/整理 |
+| **AI Parse Cache** | 持久化规则解析 / ONNX 解析的原始结构化结果 `MediaInfo`；缓存键 = SHA256(解析器版本 + 引擎类型 + 模型/规则指纹 + 标准化文件名 + 目录上下文指纹 + 解析配置指纹)；相同键的并发请求用 `singleflight` 合并 |
+| **TMDB Cache** | 持久化整理 / 预览时 TMDB 成功命中的片名、年份、TMDB ID；缓存键 = SHA256(小写查询片名 + 媒体类型 + 年份线索 + 语言)。命中时直接复用且不请求 TMDB API，重启后仍有效；未找到与查询失败不缓存 |
+
+### 默认配置
+
+旧版 `config.json` 没有 `cache` 字段时自动采用以下默认值并写回完整配置，无需手动迁移：
+
+```json
+{
+  "cache": {
+    "enabled": true,
+    "database_path": "/data/cache.db",
+    "file_scan": {
+      "enabled": true,
+      "incremental": true,
+      "persist": true,
+      "verify_interval": 0,
+      "detect_missing": true,
+      "missing_retention_days": 0
+    },
+    "ai_parse": {
+      "enabled": true,
+      "persist": true,
+      "cache_rule_parser": true,
+      "cache_onnx_parser": true,
+      "invalidate_on_model_change": true,
+      "max_entries": 100000,
+      "retention_days": 0
+    },
+    "tmdb": {
+      "enabled": true,
+      "persist": true
+    }
+  }
+}
+```
+
+「缓存设置」页对应字段与生效方式：
+
+| 分组 | 设置项 | 说明 |
+| --- | --- | --- |
+| 缓存系统 | 启用缓存系统 | 总开关；关闭后各类缓存都不参与，回退原有流程 |
+| TMDB 缓存 | 启用 / 持久化 | 对应 `cache.tmdb`（默认均启用）；关闭后不使用也不写入持久化结果，回退 TMDB 原有查询与内存缓存 |
+| 文件扫描缓存 | 启用 / 增量扫描 / 持久化 / 确认已删除文件 | 仅完整成功批次才确认 `missing`；关闭增量或持久化后重新检查全部文件 |
+| 文件扫描缓存 | 强制完整核对间隔（小时） | 0 表示不按时间强制；到期后下轮扫描重新核对全部未变化文件（解析缓存仍可命中） |
+| 文件扫描缓存 | 缺失记录保留天数 | 按最近更新时间清理已确认 `missing` 的扫描记录，0 表示永久保留；不影响在用的文件索引 |
+| AI 解析缓存 | 启用 / 持久化 / 缓存规则解析 / 缓存 ONNX 推理 | ONNX 与规则解析结果隔离，互不混用 |
+| AI 解析缓存 | 最大缓存记录数 | 对应 `max_entries`（0=不限制），超出时优先淘汰最久未使用的记录；不影响文件扫描索引 |
+| AI 解析缓存 | 解析记录保存天数 | 胶囊分段选择 **30天 / 60天 / 90天 / 永久**，对应 `retention_days`（永久=0），按最后使用时间计算，保存设置、启动与后续解析时清理；旧配置中的自定义天数打开页面时就近归入档位（≤30→30、≤60→60、其余→90），保存后写回档位值 |
+| WebDAV / SMB 元数据缓存 | 启用 / 持久化 / 元数据有效期（分钟） | 对应 `cache.metadata`（默认启用、3600 秒）；仅作用于远程存储，写入/改名/删除自动失效对应路径 |
+
+每张设置卡片（缓存系统总开关、TMDB 缓存、文件扫描缓存、AI 解析缓存、WebDAV / SMB 元数据缓存）都有独立的保存按钮，只保存本卡片对应的配置段；`PUT /api/config` 的 `cache` 支持局部提交并合并到当前配置，未提交的段保持原值，旧版整段提交仍然兼容。保存后立即热更新缓存服务（开关、增量、引擎缓存下一轮生效；容量与保留天数立即清理过期记录）；负数或运行中修改数据库路径会被拒绝。`persist=false` 或 `enabled=false` 时除 TMDB 外的模块直接回退原有完整流程（本期不提供纯内存缓存）；TMDB 关闭时回退 TMDB 客户端原有的查询与内存缓存。
+
+### 关键行为与安全边界
+
+- **指纹**：`SHA256(storage_id + 规范化相对路径 + file_size + mod_time + etag)`，不读取视频内容做 SHA256；ETag 缺失用空值；本地 / SMB 无 ETag，WebDAV 从 PROPFIND 透传 `getetag`；大小 / 修改时间 / ETag 任一变化即重新处理；三项属性全部缺失时永不视为未变化。
+- **只有完整成功的扫描批次才能确认缺失**：WebDAV 超时、SMB 断开、目录遍历失败、任务取消、整理失败等只把批次记为 `failed` / `cancelled` / `partial`，**不会**把历史记录标为 `missing`；`missing` 只针对本批次扫描的存储与路径前缀。
+- **未变化不等于跳过未完成的整理**：只有指纹一致 + 上次 `completed`/`unchanged` + 整理上下文指纹一致才跳过；上次失败 / 待重试 / 演练 / 被预览排除 / 未完成的整理都会重试。规则、TMDB 生效开关或语言、目录补片名、数据目录、`max_move_mb`、模型 / 解析器版本变化都会改变整理上下文指纹，让未变化文件重新进入整理（AI 解析缓存仍可命中，除非模型/解析器本身变化）。
+- **未变化文件仍参与重名检测**：被跳过的已完成文件以“仅作重名参照（KeeperOnly）”进入索引，不参与归档/重命名，但可作为重名分组的正本参照，避免新增重复文件漏判。
+- **人工修正不污染 AI 原始结果**：目录名补片名、手动改片名、TMDB 校验/中文名替换均在 AI 解析缓存之后应用；AI 原始结果单独保存，手动改片名只影响本次整理结果并强制重新整理。
+- **模型指纹**：加载模型时对实际启用的 ONNX 文件 + 实际加载的 tokenizer + labels（缺失时用默认标签集）各算 SHA256 后组合；未启用的 `model.onnx` 不参与；仅在模型加载时计算一次，重启换模型自动生成新缓存键；tokenizer / labels / 规则解析器版本变化同样失效。
+- **故障降级**：数据库损坏时自动隔离为 `cache.db.corrupt-<时间戳>` 并重建空库继续运行（本次完整扫描）；数据库路径不可写等情况禁用缓存并回退原有流程；解析缓存读/写失败只记日志与指标，不影响解析结果返回；启动时遗留的 `running` 批次记 `failed`、`processing` 文件退回 `pending` 等待重试。
+- **单实例**：SQLite 使用 WAL + `synchronous=NORMAL` + `busy_timeout=5000`，单连接串行写入；**不要让多个容器同时操作同一个 `/data/cache.db`**。
+
+### 日志与备份
+
+日志示例（同时汇总写入系统日志页一条「扫描缓存 / 解析缓存」统计）：
+
+```text
+[Cache] SQLite 已打开 path=/data/cache.db journal=WAL
+[ScanCache] scan started scan_id=scan_20270101_001 storage=local root=/media
+[ScanCache] scan completed scan_id=scan_20270101_001 storage=local total=1000 new=12 changed=5 unchanged=983 retried=0 missing=0
+[ParseCache] hit filename=电影A.mkv engine=onnx key=xxxx
+[ParseCache] miss filename=电影B.mkv engine=onnx key=yyyy
+[ParseCache] inference engine=onnx filename=电影B.mkv
+[ParseCache] saved key=yyyy filename=电影B.mkv engine=onnx
+```
+
+### TMDB 查询缓存
+
+`internal/cache/tmdb` 在扫描整理和规则预览共用的 `titleResolverFor` 中生效：
+
+- **缓存键**：归一后的查询片名（小写、压缩空白）、媒体类型（movie / tv / 自动）、年份线索与目标语言；同一剧集不同集数、分辨率和来源在解析出相同片名、类型与年份线索时复用一条结果，同名不同年份、类型或语言互不复用。
+- **只缓存成功命中**：`Found=true` 且 TMDB ID 有效的完整结果（含 TMDB 片名、原始查询片名、年份、媒体类型等）写入 `tmdb_cache`；未找到、网络错误、上下文取消均不写入。
+- **命中与回写**：同一缓存键的并发查询用 `singleflight` 合并；命中直接应用持久化结果，不调用 TMDB API；未命中且配置 API Key 才调用 TMDB 并回写。每次命中更新 `hit_count` 与 `last_used_at`（两者不参与缓存键）。
+- **结果应用**：命中缓存与实时查询共用 `applyTMDBResult`；仍遵循「替换片名」开关和手动片名优先规则；文件名没有年份线索时应用 TMDB 年份。命中片名的变化不受「缓存内容」清理影响，清理后下一次整理会重新查询。
+- **无 API Key**：已存在的缓存结果仍可复用；缓存未命中时保持原有「跳过 TMDB 校验」行为，不请求 API、不伪造命中。
+- **降级**：缓存关闭、持久化关闭或数据库不可用时直接回退 TMDB 查询；读库失败、结果损坏（JSON 损坏、ID/片名/年份与列不一致）按未命中重新查询并回写修复；写库失败只计指标并记日志，不影响整理结果。
+- **界面与 API**：缓存设置页「设置」提供启用 / 持久化开关；「缓存设置」导航下新增「TMDB 缓存」标签，以 `名称 | 年份 | id` 三列分页展示持久化结果（名称为 TMDB 解析出的片名，查询片名不同时在名称下方标注），支持搜索、刷新和翻页。`GET /api/cache/tmdb?q=&limit=&offset=` 返回 `total` 与 `items`（`title`、`resolved_title`、`year`、`tmdb_id` 等）；`POST /api/cache/clear {scope:"tmdb"}` 只清空 TMDB 缓存并重置 TMDB 指标，`scope:"all"` 同时清空它。
+- **数据库迁移**：schema v3 新增 `tmdb_cache`（`cache_key` 主键 + JSON 结果与可读字段）及 `cache_metrics` 的 `tmdb_hit` / `tmdb_miss` / `tmdb_store` / `tmdb_write_error`；旧库升级保留全部旧数据；综合命中率口径保持原三路不变，`GET /api/cache/stats` 的 `tmdb` 字段独立提供条目数与命中统计。
+
+### 总览页「缓存管理」与元数据缓存
+
+总览页新增「**缓存管理**」卡片：顶部摘要行展示综合命中率、缓存容量与扫描批次；下方三个独立矩形框分别展示**文件扫描缓存**（命中率、索引记录、未变化跳过、缺失记录）、**AI 解析缓存**（命中率、缓存记录、命中 / 未命中、实际解析次数）与**远程元数据缓存**（命中率、缓存记录、有效期、断线降级），并提供：
+
+- **刷新**：重新拉取最新统计；
+- **清理**：按范围（全部 / AI 解析缓存 / 文件扫描缓存 / 远程元数据缓存）删除缓存记录，媒体文件不受影响；
+- **重建缓存**：清空全部缓存后自动启动一次**只读预扫描**重建索引（同样不移动文件）。
+
+对应 API：`GET /api/cache/stats`（命中率 / 容量 / 记录数，含独立 `tmdb` 统计）、`POST /api/cache/clear {scope: all|scan|parse|metadata|tmdb}`、`POST /api/prescan`。
+
+**WebDAV / SMB 元数据缓存**（`cache.metadata` 段，默认启用、TTL 3600 秒）：
+
+- 仅作用于 WebDAV / SMB 后端，本地目录不受影响；缓存大小 / 修改时间 / ETag，减少重复的 Stat / List 请求；
+- 写入、重命名、删除、建目录成功后自动失效对应路径与父目录缓存；
+- 远端短暂断开时，只读 `Stat` 可降级返回最近一次缓存的元数据（含过期缓存，作为最后手段），完整目录遍历（Walk）始终以真实远端为准并原样上抛错误——**绝不伪造遍历结果**，避免扫描批次误判文件缺失；
+- SMB 无 ETag 时，若缓存中存有同路径同属性记录的 ETag，会自动补齐用于文件指纹。
+
+数据库与 `-wal` / `-shm` 位于同一个持久化目录（如 NAS 本地盘 `/volume1/docker/mediasorter/data`）；**不要**把数据库放到 WebDAV / SMB 远程挂载。备份可在容器停止时复制 `cache.db*`，或在运行中使用 SQLite 在线备份（如 `sqlite3 /data/cache.db ".backup /tmp/cache-backup.db"`）。缓存是可重建数据，丢失后首次扫描会自动重建。完整设计与验收记录见 [docs/cache-system.md](docs/cache-system.md)。
 
 ## 登录与安全
 
@@ -323,10 +459,14 @@ API Key 在 `/api/config`、`/api/tmdb` 返回时均做脱敏（`******`）；�
 | GET/POST | `/api/rules` | 规则列表 / 新增 |
 | PUT/DELETE | `/api/rules/{id}` | 更新 / 删除规则 |
 | POST | `/api/rules/preview` | 只读生成整理计划预览（按 TMDB ID / 片名分组，返回原名→新名；可传 `rule` 草稿） |
-| GET/POST | `/api/schedules` | 定时任务列表 / 新建（`rule_id` 绑定规则；`trigger_type` 为 `daily` 或 `interval`） |
+| GET/POST | `/api/schedules` | 定时任务列表 / 新建（整理任务绑定 `rule_id`；预扫描任务传 `task_type: "prescan"` 无需规则；`trigger_type` 为 `daily` 或 `interval`） |
 | PUT/DELETE | `/api/schedules/{id}` | 修改 / 删除单条定时任务 |
 | POST | `/api/scan` | 触发扫描整理（`{"dry_run":true}` 为演练） |
 | POST | `/api/scan/stop` | 停止当前扫描 |
+| POST | `/api/prescan` | 触发只读预扫描（`{"scope":"storageID:路径"}` 可选指定范围；只更新缓存，不移动文件） |
+| GET | `/api/cache/stats` | 缓存统计（综合 / 三路命中率、独立的 TMDB 缓存统计、容量、记录数） |
+| GET | `/api/cache/tmdb` | TMDB 缓存列表（`q` 按查询片名或 TMDB 片名搜索，`limit` 1–200，`offset` 分页；返回 `total` 与 `items`） |
+| POST | `/api/cache/clear` | 按范围清理缓存（`all` / `scan` / `parse` / `metadata` / `tmdb`，不触碰媒体文件） |
 | GET | `/api/duplicates` | 重名分组 |
 | GET | `/api/logs` | 日志（最新在前，最多返回最近 500 条） |
 | GET | `/api/config` | 完整配置 |
@@ -342,13 +482,14 @@ mediasorter/
 ├── internal/
 │   ├── ai/                 # ONNX Runtime 绑定 + 文件名解析（AI/regex）
 │   ├── api/                # HTTP API + 内嵌 WebUI（dist/）
+│   ├── cache/              # 缓存系统：SQLite 基础设施、scan/（文件扫描缓存）、parse/（AI 解析缓存）、tmdb/（TMDB 查询缓存）、metadata/（远程元数据缓存）、fp/（指纹）
 │   ├── config/             # 配置加载与持久化（ConfigStore）
 │   ├── organize/           # 整理引擎（规则匹配/模板渲染/重名转移）
 │   ├── scan/               # 扫描器与重名索引
 │   ├── scheduler/          # cron 定时任务
 │   ├── store/              # 存储后端（local/webdav/smb）
 │   └── tmdb/               # TMDB 片名校验与中文译名解析（带缓存）
-├── docs/screenshots/       # 界面截图（README 用）
+├── docs/                   # 界面截图（README 用）与 cache-system.md（缓存设计与验收）
 ├── third_party/            # ONNX Runtime 头文件与动态库（Linux/Windows）
 ├── testdata/               # 端到端测试数据
 ├── Dockerfile              # 多阶段构建（golang 编译 + debian slim 运行，内置 libonnxruntime）
@@ -361,3 +502,5 @@ mediasorter/
 - WebDAV / SMB 后端已实现并编译验证，实机连通性请在你的网络环境测试。
 - 大文件移动受 `max_move_mb` 限制可配置（0 = 不限制）。
 - 启用 TMDB 校验需能访问 `api.themoviedb.org`；TMDB 请求失败时对应文件会被跳过，避免误整理。
+- 缓存设置页提供开关、保存时间、容量与缺失确认配置；总览页「缓存管理」展示命中率 / 容量并支持清理与只读预扫描重建；暂不提供命中率历史图表。需要彻底重置时停止容器后删除 `data/cache.db*` 即可重新建立。
+- 缓存数据库只支持单实例访问（同一时间一个 MediaSorter 容器）；不要把 `/data` 放到远程 WebDAV / SMB 挂载上。

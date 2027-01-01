@@ -20,6 +20,9 @@ import (
 	"time"
 
 	"github.com/mediasorter/mediasorter/internal/ai"
+	"github.com/mediasorter/mediasorter/internal/cache"
+	metacache "github.com/mediasorter/mediasorter/internal/cache/metadata"
+	tmdbcache "github.com/mediasorter/mediasorter/internal/cache/tmdb"
 	"github.com/mediasorter/mediasorter/internal/config"
 	"github.com/mediasorter/mediasorter/internal/organize"
 	"github.com/mediasorter/mediasorter/internal/scan"
@@ -33,13 +36,15 @@ var webFS embed.FS
 
 // Server HTTP 服务。
 type Server struct {
-	cfg       *config.ConfigStore
-	mgr       *store.Manager
-	scanner   *scan.Scanner
-	engine    *organize.Engine
-	scheduler *scheduler.Scheduler
-	authToken string        // 空表示不启用旧版令牌鉴权
-	sessions  *authSessions // Web 登录会话
+	cfg        *config.ConfigStore
+	mgr        *store.Manager
+	scanner    *scan.Scanner
+	engine     *organize.Engine
+	scheduler  *scheduler.Scheduler
+	authToken  string         // 空表示不启用旧版令牌鉴权
+	sessions   *authSessions  // Web 登录会话
+	cacheMgr   *cache.Manager // 文件扫描缓存 + AI 解析缓存（按需打开 SQLite）
+	cacheCfgMu sync.Mutex     // 串行化缓存配置的局部读取、合并与保存，避免并发保存丢失其他卡片的修改
 
 	scanMu     chan struct{} // 防止并发扫描
 	lastScanMu sync.Mutex
@@ -81,10 +86,22 @@ func NewServer(cfg *config.ConfigStore, mgr *store.Manager, sch *scheduler.Sched
 		scheduler:   sch,
 		authToken:   authToken,
 		sessions:    newAuthSessions(),
+		cacheMgr:    cache.NewManager(cfg.Get().Cache, cfg.Get().DataDir),
 		scanMu:      make(chan struct{}, 1),
 		ruleResults: map[string]*RuleRunResult{},
 	}
+	// WebDAV / SMB 后端注册时自动套上元数据缓存装饰器（本地后端不受影响）。
+	mgr.SetDecorator(func(b store.Backend) store.Backend {
+		return metacache.Wrap(b, s.cacheMgr.Metadata())
+	})
 	return s
+}
+
+// Close 释放缓存数据库连接（优雅退出时调用）。
+func (s *Server) Close() {
+	if s != nil && s.cacheMgr != nil {
+		_ = s.cacheMgr.Close()
+	}
 }
 
 // Handler 返回根 http.Handler（含静态资源与 API）。
@@ -117,6 +134,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/schedules/", s.wrap(s.handleScheduleItem))
 	mux.HandleFunc("/api/scan", s.wrap(s.handleScan))
 	mux.HandleFunc("/api/scan/stop", s.wrap(s.handleScanStop))
+	mux.HandleFunc("/api/prescan", s.wrap(s.handlePrescan))
+	mux.HandleFunc("/api/cache/stats", s.wrap(s.handleCacheStats))
+	mux.HandleFunc("/api/cache/entries", s.wrap(s.handleCacheEntries))
+	mux.HandleFunc("/api/cache/tmdb", s.wrap(s.handleTMDBCacheList))
+	mux.HandleFunc("/api/cache/clear", s.wrap(s.handleCacheClear))
 	mux.HandleFunc("/api/duplicates", s.wrap(s.handleDuplicates))
 	mux.HandleFunc("/api/logs", s.wrap(s.handleLogs))
 	mux.HandleFunc("/api/organize", s.wrap(s.handleOrganize))
@@ -484,35 +506,88 @@ func (s *Server) tmdbClientFor(cfg config.Config) *tmdb.Client {
 	return s.tmdbClient
 }
 
+// applyTMDBResult 把 TMDB 查询结果应用到解析出的媒体信息上。
+// 手动修改的片名优先级最高；仅在替换开关开启且结果片名不同的时候替换，
+// 原片名保留在 OriginalTitle。没有年份线索时使用 TMDB 返回的年份。
+func applyTMDBResult(info *ai.MediaInfo, cfg config.TMDBConfig, res tmdb.Result) {
+	if cfg.ReplaceTitle && res.Title != "" && res.Title != info.Title && !info.ManualTitle {
+		info.OriginalTitle = info.Title
+		info.Title = res.Title
+	}
+	info.TMDBID = res.TMDBID
+	if info.Year == 0 && res.Year > 0 {
+		info.Year = res.Year
+	}
+}
+
 // titleResolverFor 构造「先查 TMDB、命中才继续；可选将识别片名替换为译名」的片名校验回调。
-// 扫描与预览共用同一套逻辑，避免两者行为不一致。
+// 扫描与预览共用同一套逻辑，避免两者行为不一致。启用缓存时优先复用持久化的命中结果：
+// 即使没有配置 API Key，已缓存的片名、年份与 ID 仍然可以应用；缓存未命中又没有 Key 时，
+// 保持原有行为不做 TMDB 校验。只有未命中且配置了 Key 才请求 TMDB API。
 func (s *Server) titleResolverFor(cfg config.Config, logWarn bool) func(context.Context, *ai.MediaInfo) (bool, string) {
 	if !cfg.TMDB.Enabled {
 		return nil
 	}
-	if strings.TrimSpace(cfg.TMDB.APIKey) == "" {
+	cacheSvc := s.cacheMgr.TMDB()
+	keyMissing := strings.TrimSpace(cfg.TMDB.APIKey) == ""
+	if keyMissing && cacheSvc == nil {
 		if logWarn {
 			s.engine.AddSystemLog("warning", "已启用 TMDB 片名校验，但尚未在「TMDB 设置」中填写 API Key，本次跳过 TMDB 校验")
 		}
 		return nil
 	}
-	client := s.tmdbClientFor(cfg)
+	var client *tmdb.Client
+	if !keyMissing {
+		client = s.tmdbClientFor(cfg)
+	}
+	var warnOnce sync.Once
+	warnNoKey := func() {
+		warnOnce.Do(func() {
+			log.Printf("[TMDBCache] TMDB API Key 未配置，缓存未命中时跳过 TMDB 校验")
+			if logWarn {
+				s.engine.AddSystemLog("warning", "已启用 TMDB 片名校验，但尚未在「TMDB 设置」中填写 API Key，缓存未命中的文件本次跳过 TMDB 校验")
+			}
+		})
+	}
 	return func(ctx context.Context, info *ai.MediaInfo) (bool, string) {
-		res, err := client.Lookup(ctx, info.Title, info.Type, info.Year)
+		req := tmdbcache.Request{
+			Title:     info.Title,
+			MediaType: info.Type,
+			YearHint:  info.Year,
+			Language:  cfg.TMDB.Language,
+		}
+		var (
+			res tmdb.Result
+			err error
+		)
+		if keyMissing {
+			// 无 Key 时只读缓存：命中照常应用，未命中沿用「跳过 TMDB 校验」的旧行为。
+			if cacheSvc == nil {
+				return true, ""
+			}
+			cached, ok := cacheSvc.Get(ctx, req)
+			if !ok {
+				warnNoKey()
+				return true, ""
+			}
+			res = cached
+		} else {
+			compute := func() (tmdb.Result, error) {
+				return client.Lookup(ctx, info.Title, info.Type, info.Year)
+			}
+			if cacheSvc != nil {
+				res, err = cacheSvc.Lookup(ctx, req, compute)
+			} else {
+				res, err = compute()
+			}
+		}
 		if err != nil {
 			return false, "TMDB 查询失败：" + err.Error()
 		}
 		if !res.Found {
 			return false, res.Reason
 		}
-		if cfg.TMDB.ReplaceTitle && res.Title != "" && res.Title != info.Title && !info.ManualTitle {
-			info.OriginalTitle = info.Title
-			info.Title = res.Title
-		}
-		info.TMDBID = res.TMDBID
-		if info.Year == 0 && res.Year > 0 {
-			info.Year = res.Year
-		}
+		applyTMDBResult(info, cfg.TMDB, res)
 		return true, ""
 	}
 }
@@ -927,7 +1002,9 @@ func (s *Server) handleRuleItem(w http.ResponseWriter, r *http.Request) {
 type scheduleView struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
+	TaskType        string `json:"task_type"`
 	RuleID          string `json:"rule_id"`
+	ScanScope       string `json:"scan_scope"`
 	RuleName        string `json:"rule_name"`
 	RuleEnabled     bool   `json:"rule_enabled"`
 	TriggerType     string `json:"trigger_type"`
@@ -984,7 +1061,9 @@ func (s *Server) scheduleViews(cfg config.Config) []scheduleView {
 		v := scheduleView{
 			ID:              sc.ID,
 			Name:            sc.Name,
+			TaskType:        sc.TaskType,
 			RuleID:          sc.RuleID,
+			ScanScope:       sc.ScanScope,
 			RuleName:        rule.Name,
 			RuleEnabled:     ok && rule.Enabled,
 			TriggerType:     sc.TriggerType,
@@ -996,6 +1075,10 @@ func (s *Server) scheduleViews(cfg config.Config) []scheduleView {
 		}
 		if !ok {
 			v.RuleName = "（整理规则不存在）"
+		}
+		if v.TaskType == config.ScheduleTaskPrescan {
+			v.RuleName = "只更新缓存，不移动文件（范围：" + scanScopeLabel(cfg, sc.ScanScope) + "）"
+			v.RuleEnabled = true
 		}
 		if st, ok := runtime[sc.ID]; ok {
 			v.Running = st.Running
@@ -1017,19 +1100,53 @@ func (s *Server) validateScheduleInput(task *config.Schedule) error {
 	if len([]rune(task.Name)) > 40 {
 		return fmt.Errorf("任务名称不能超过 40 个字符")
 	}
-	task.RuleID = strings.TrimSpace(task.RuleID)
-	if task.RuleID == "" {
-		return fmt.Errorf("请选择要绑定的整理规则")
+	task.TaskType = strings.TrimSpace(task.TaskType)
+	if task.TaskType == "" {
+		task.TaskType = config.ScheduleTaskOrganize
 	}
-	found := false
-	for _, rule := range s.cfg.Get().Rules {
-		if rule.ID == task.RuleID {
-			found = true
-			break
+	if task.TaskType != config.ScheduleTaskOrganize && task.TaskType != config.ScheduleTaskPrescan {
+		return fmt.Errorf("不支持的任务类型: %s", task.TaskType)
+	}
+	if task.TaskType == config.ScheduleTaskPrescan {
+		// 预扫描范围："storageID:路径"；为空兼容旧任务（全部存储）。存储必须存在。
+		task.ScanScope = strings.TrimSpace(task.ScanScope)
+		if task.ScanScope != "" {
+			sid, _ := splitSourcePrefix(task.ScanScope)
+			if sid == "" {
+				return fmt.Errorf("扫描范围格式应为 存储ID:路径")
+			}
+			found := false
+			for _, st := range s.cfg.Get().Storages {
+				if st.ID == sid {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("扫描范围的存储不存在: %s", sid)
+			}
 		}
+	} else {
+		task.ScanScope = ""
 	}
-	if !found {
-		return fmt.Errorf("所选整理规则不存在")
+	task.RuleID = strings.TrimSpace(task.RuleID)
+	if task.TaskType == config.ScheduleTaskPrescan {
+		// 预扫描任务不绑定整理规则，只遍历并更新缓存。
+		task.RuleID = ""
+	} else {
+		if task.RuleID == "" {
+			return fmt.Errorf("请选择要绑定的整理规则")
+		}
+		found := false
+		for _, rule := range s.cfg.Get().Rules {
+			if rule.ID == task.RuleID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("所选整理规则不存在")
+		}
 	}
 	rawTrigger := strings.TrimSpace(task.TriggerType)
 	if rawTrigger == "" && strings.TrimSpace(task.Cron) == "" && strings.TrimSpace(task.DailyTime) == "" && task.IntervalMinutes == 0 {
@@ -1099,7 +1216,11 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "同步定时任务失败: "+err.Error())
 			return
 		}
-		s.engine.AddSystemLog("info", fmt.Sprintf("新建定时任务，绑定整理规则「%s」", ruleNameByID(s.cfg.Get(), task.RuleID)))
+		if task.TaskType == config.ScheduleTaskPrescan {
+			s.engine.AddSystemLog("info", "新建定时预扫描任务（只更新缓存，不移动文件）")
+		} else {
+			s.engine.AddSystemLog("info", fmt.Sprintf("新建定时任务，绑定整理规则「%s」", ruleNameByID(s.cfg.Get(), task.RuleID)))
+		}
 		writeJSON(w, 200, map[string]any{"ok": true, "id": task.ID})
 	default:
 		writeErr(w, 405, "method not allowed")
@@ -1114,10 +1235,12 @@ func (s *Server) handleScheduleItem(w http.ResponseWriter, r *http.Request) {
 	}
 	found := false
 	oldRuleID := ""
+	oldTaskType := ""
 	for _, sc := range s.cfg.Get().Schedules {
 		if sc.ID == id {
 			found = true
 			oldRuleID = sc.RuleID
+			oldTaskType = sc.TaskType
 			break
 		}
 	}
@@ -1175,7 +1298,11 @@ func (s *Server) handleScheduleItem(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, "同步定时任务失败: "+err.Error())
 			return
 		}
-		s.engine.AddSystemLog("info", fmt.Sprintf("删除定时任务（原绑定整理规则「%s」）", ruleNameByID(s.cfg.Get(), oldRuleID)))
+		if oldTaskType == config.ScheduleTaskPrescan {
+			s.engine.AddSystemLog("info", "删除定时预扫描任务")
+		} else {
+			s.engine.AddSystemLog("info", fmt.Sprintf("删除定时任务（原绑定整理规则「%s」）", ruleNameByID(s.cfg.Get(), oldRuleID)))
+		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	default:
 		writeErr(w, 405, "method not allowed")
@@ -1298,11 +1425,27 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			AI            *config.AIConfig            `json:"ai"`
 			TMDB          *config.TMDBConfig          `json:"tmdb"`
 			TitleFallback *config.TitleFallbackConfig `json:"title_fallback"`
+			Cache         *cacheConfigPatch           `json:"cache"`
 			Listen        *string                     `json:"listen"`
 		}
 		if err := readJSON(r, &patch); err != nil {
 			writeErr(w, 400, err.Error())
 			return
+		}
+		if patch.Cache != nil {
+			// 局部保存需对“读取当前配置→合并→写盘”整个流程加锁，避免并发保存互相覆盖。
+			s.cacheCfgMu.Lock()
+		}
+		var cacheNext config.CacheConfig
+		if patch.Cache != nil {
+			cur := s.cfg.Get()
+			cacheNext = cur.Cache
+			patch.Cache.merge(&cacheNext)
+			if err := validateCacheConfig(cacheNext, cur.Cache); err != nil {
+				s.cacheCfgMu.Unlock()
+				writeErr(w, 400, err.Error())
+				return
+			}
 		}
 		err := s.cfg.Update(func(c *config.Config) {
 			if patch.DataDir != nil {
@@ -1327,8 +1470,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 			if patch.TitleFallback != nil {
 				c.TitleFallback = *patch.TitleFallback
 			}
+			if patch.Cache != nil {
+				c.Cache = cacheNext
+			}
 		})
 		if err != nil {
+			if patch.Cache != nil {
+				s.cacheCfgMu.Unlock()
+			}
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -1343,6 +1492,20 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if patch.TitleFallback != nil {
 			s.engine.AddSystemLog("info", fmt.Sprintf("更新目录名补片名规则：启用=%v，最多向上读取 %d 层", patch.TitleFallback.IsEnabled(), patch.TitleFallback.Levels()))
+		}
+		if patch.Cache != nil {
+			// 保存后立即热更新缓存服务：开关/增量/引擎缓存下一轮扫描生效，容量与保留天数立即清理。
+			if s.cacheMgr != nil {
+				s.cacheMgr.UpdateConfig(cacheNext)
+			}
+			// 保持锁到热更新完成，避免并发保存时较旧配置最后写入缓存服务。
+			s.cacheCfgMu.Unlock()
+			s.engine.AddSystemLog("info", fmt.Sprintf("更新缓存设置：总开关=%v，文件扫描=%v（增量=%v、缺失检测=%v、核对间隔=%ds、缺失记录保留=%d天），解析缓存=%v（规则=%v、ONNX=%v、最大记录=%d、保存=%d天）",
+				cacheNext.Enabled, cacheNext.FileScan.Enabled, cacheNext.FileScan.Incremental, cacheNext.FileScan.DetectMissing,
+				cacheNext.FileScan.VerifyInterval, cacheNext.FileScan.MissingRetentionDays,
+				cacheNext.AIParse.Enabled, cacheNext.AIParse.CacheRuleParser, cacheNext.AIParse.CacheONNXParser,
+				cacheNext.AIParse.MaxEntries, cacheNext.AIParse.RetentionDays)+
+				fmt.Sprintf("，TMDB 缓存=%v（持久化=%v），远程元数据=%v（有效期=%ds）", cacheNext.TMDB.Enabled, cacheNext.TMDB.Persist, cacheNext.Metadata.Enabled, cacheNext.Metadata.TTLSeconds))
 		}
 		writeJSON(w, 200, map[string]any{"ok": true})
 	default:
@@ -1534,6 +1697,7 @@ func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID st
 	s.scanner.TitleResolver = nil
 	s.scanner.DirTitleLevels = 0
 	s.scanner.TitleOverrides = normalizeTitleOverrides(titleOverrides)
+	cacheBeforeScan, cacheBeforeParse := s.attachScanCache(cfg, len(s.scanner.TitleOverrides) > 0)
 	if len(s.scanner.TitleOverrides) > 0 {
 		s.engine.AddSystemLog("info", fmt.Sprintf("本次整理应用 %d 个手动修改的片名", len(s.scanner.TitleOverrides)))
 	}
@@ -1549,6 +1713,7 @@ func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID st
 		s.scanner.DirTitleLevels = 0
 		s.scanner.TitleOverrides = nil
 		s.scanner.Excluded = nil
+		s.scanner.ClearCache()
 		if n, sample := s.scanner.DirTitleSnapshot(); n > 0 {
 			s.engine.AddSystemLog("info", fmt.Sprintf("目录名补片名：%d 个无片名/乱码/纯序号文件已从上级目录（最多 %d 层）补全，例如 %s", n, cfg.TitleFallback.Levels(), sample))
 		}
@@ -1589,6 +1754,8 @@ func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID st
 		}
 		if err := s.scanner.ScanStorage(ctx, b, root, nil); err != nil {
 			if ctx.Err() != nil {
+				s.scanner.FinalizeCache(nil, false, true, ctx.Err().Error())
+				s.logScanCache(cacheBeforeScan, cacheBeforeParse)
 				return
 			}
 			log.Printf("[scan] 存储 %s 扫描失败: %v", st.Name, err)
@@ -1599,6 +1766,8 @@ func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID st
 
 	actions, err := s.engine.RunRules(ctx, s.scanner.Index, dryRun, rules)
 	if err != nil {
+		s.scanner.FinalizeCache(organizeOutcomes(actions), false, ctx.Err() != nil, "整理执行失败: "+err.Error())
+		s.logScanCache(cacheBeforeScan, cacheBeforeParse)
 		log.Printf("[scan] 整理失败: %v", err)
 		s.engine.AddSystemLog("error", fmt.Sprintf("整理执行失败：%v", err))
 		s.ruleResultsMu.Lock()
@@ -1611,6 +1780,8 @@ func (s *Server) scanAndOrganizeFull(ctx context.Context, dryRun bool, ruleID st
 		s.ruleResultsMu.Unlock()
 		return
 	}
+	s.scanner.FinalizeCache(organizeOutcomes(actions), true, false, "")
+	s.logScanCache(cacheBeforeScan, cacheBeforeParse)
 	for _, a := range actions {
 		recordAction(a)
 	}
@@ -1951,17 +2122,36 @@ func (s *Server) syncScheduler() error {
 		specs = append(specs, scheduler.TaskSpec{
 			ID:              sc.ID,
 			RuleID:          sc.RuleID,
+			TaskType:        sc.TaskType,
 			TriggerType:     sc.TriggerType,
 			Cron:            sc.Cron,
 			IntervalMinutes: sc.IntervalMinutes,
 			Enabled:         sc.Enabled,
 		})
 	}
-	return s.scheduler.Sync(specs, s.runScheduledTask)
+	return s.scheduler.SyncTyped(specs, s.runScheduledTaskTyped)
 }
 
-// runScheduledTask 是调度器回调：只执行该定时任务绑定的那一条整理规则。
+// runScheduledTask 是调度器兼容回调：执行整理任务。
 func (s *Server) runScheduledTask(ctx context.Context, taskID, ruleID string) {
+	s.runScheduledTaskTyped(ctx, taskID, ruleID, config.ScheduleTaskOrganize)
+}
+
+// runScheduledTaskTyped 按任务类型分发：预扫描只更新缓存，整理任务执行绑定规则。
+func (s *Server) runScheduledTaskTyped(ctx context.Context, taskID, ruleID, taskType string) {
+	if taskType == config.ScheduleTaskPrescan {
+		scope := ""
+		for _, sc := range s.cfg.Get().Schedules {
+			if sc.ID == taskID {
+				scope = sc.ScanScope
+				break
+			}
+		}
+		s.engine.AddSystemLog("info", fmt.Sprintf("定时预扫描任务触发：范围 %s，只遍历并更新缓存，不移动文件", scanScopeLabel(s.cfg.Get(), scope)))
+		s.preScan(ctx, scope)
+		s.cfg.TouchSchedule(taskID, time.Now())
+		return
+	}
 	s.engine.AddSystemLog("info", fmt.Sprintf("定时任务触发：执行整理规则「%s」", ruleNameByID(s.cfg.Get(), ruleID)))
 	s.scanAndOrganize(ctx, false, ruleID)
 	s.cfg.TouchSchedule(taskID, time.Now())

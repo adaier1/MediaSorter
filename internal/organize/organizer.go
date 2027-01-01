@@ -38,6 +38,9 @@ type Action struct {
 const (
 	maxLogEntries = 500
 	logFileName   = "logs.jsonl"
+	// ReasonRenameNoop 是原地重命名时文件名已符合规范（无需变更）的固定说明，
+	// 扫描缓存据此把该文件视为本轮整理已完成。
+	ReasonRenameNoop = "原地重命名：名称已符合规范，无需变更"
 )
 
 // Engine 整理引擎。
@@ -230,6 +233,10 @@ func (e *Engine) runRules(ctx context.Context, idx *scan.Index, dryRunGlobal boo
 			return sorted[i].ModTime.After(sorted[j].ModTime)
 		})
 		for _, dup := range sorted[1:] {
+			// 扫描缓存命中的已完成文件仅作为重名检测的参照（keeper），不再重复处理。
+			if dup.KeeperOnly {
+				continue
+			}
 			// 只处理命中当前规则集合的文件；单规则预览/执行时避免把其他规则的重名项算进来。
 			if matchRule(cfg.Rules, dup) == nil {
 				continue
@@ -257,6 +264,10 @@ func (e *Engine) runRules(ctx context.Context, idx *scan.Index, dryRunGlobal boo
 			return actions, ctx.Err()
 		}
 		if handled[vf.StorageID+":"+vf.Path] {
+			continue
+		}
+		// 扫描缓存命中（未变化且上次已完成）的文件只参与第一遍重名参照，不重复执行归档。
+		if vf.KeeperOnly {
 			continue
 		}
 		rule := matchRule(cfg.Rules, vf)
@@ -536,9 +547,9 @@ func (e *Engine) renameInPlace(ctx context.Context, cfg config.Config, rule *con
 	// 名称未变化：无需操作
 	if store.CleanPath(vf.Path) == dstPath {
 		return &Action{
-			ID: newID(), Time: time.Now(), Status: "skipped-error",
+			ID: newID(), Time: time.Now(), Status: "skipped-error", Kind: "rename",
 			Source: vf.StorageID + ":" + vf.Path,
-			Reason: "原地重命名：名称已符合规范，无需变更",
+			Reason: ReasonRenameNoop,
 			RuleID: rule.ID, Info: vf.Info,
 		}, nil
 	}

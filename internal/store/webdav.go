@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -132,6 +133,7 @@ func (b *WebDAVBackend) List(_ context.Context, dir string) ([]Entry, error) {
 			Size:      it.Size(),
 			ModTime:   it.ModTime(),
 			StorageID: b.id,
+			ETag:      webdavETag(it),
 		})
 	}
 	return out, nil
@@ -160,6 +162,7 @@ func (b *WebDAVBackend) Walk(ctx context.Context, dir string, fn func(Entry) err
 			Size:      it.Size(),
 			ModTime:   it.ModTime(),
 			StorageID: b.id,
+			ETag:      webdavETag(it),
 		}); err != nil {
 			return err
 		}
@@ -182,7 +185,16 @@ func (b *WebDAVBackend) Stat(_ context.Context, p string) (Entry, error) {
 		Size:      it.Size(),
 		ModTime:   it.ModTime(),
 		StorageID: b.id,
+		ETag:      webdavETag(it),
 	}, nil
+}
+
+// webdavETag 从 gowebdav 返回的 os.FileInfo（动态类型为 gowebdav.File）提取 ETag，缺失时返回空串。
+func webdavETag(info os.FileInfo) string {
+	if e, ok := info.(interface{ ETag() string }); ok {
+		return e.ETag()
+	}
+	return ""
 }
 
 func (b *WebDAVBackend) Exists(ctx context.Context, p string) (bool, error) {

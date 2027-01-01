@@ -45,6 +45,7 @@
       <div class="nav-group">
         <div class="nav-label">系统</div>
         <button type="button" class="nav-item" data-view="ai" aria-label="识别设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span class="nav-text">识别设置</span></button>
+        <button type="button" class="nav-item" data-view="cache" aria-label="缓存设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="7.5" ry="3"/><path d="M4.5 5v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V5"/><path d="M4.5 11.5V18c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6.5"/><path d="M8.5 13.7l1.6 1.6 3.4-3.4"/></svg></span><span class="nav-text">缓存设置</span></button>
         <button type="button" class="nav-item" data-view="logs" aria-label="日志"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span class="nav-text">日志</span></button>
         <button type="button" class="nav-item" data-view="settings" aria-label="设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">设置</span></button>
       </div>
@@ -108,6 +109,67 @@
           </div>
         </div>
       </div>
+      <div class="card cache-manage-card">
+        <div class="card-head">
+          <div>
+            <div class="card-title" style="margin-bottom:4px">缓存管理</div>
+            <div class="card-sub">文件扫描、AI 解析与 WebDAV / SMB 元数据缓存的运行状态；清理与重建均不会移动或删除媒体文件</div>
+          </div>
+          <div class="cache-manage-actions">
+            <button type="button" class="btn" id="btnCacheRefresh" title="刷新缓存统计">刷新</button>
+            <div class="custom-select cache-clear-select" id="cacheClearWrap">
+              <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="cacheClearTrigger">
+                <span id="cacheClearText">全部缓存</span><span class="cs-caret">▾</span>
+              </button>
+              <div class="cs-panel hidden" role="listbox" id="cacheClearPanel">
+                <div role="option" class="cs-option selected" data-value="all">全部缓存</div>
+                <div role="option" class="cs-option" data-value="parse">AI 解析缓存</div>
+                <div role="option" class="cs-option" data-value="scan">文件扫描缓存</div>
+                <div role="option" class="cs-option" data-value="metadata">远程元数据缓存</div>
+                <div role="option" class="cs-option" data-value="tmdb">TMDB 缓存</div>
+              </div>
+              <input type="hidden" id="cacheClearScope" value="all">
+            </div>
+            <button type="button" class="btn" id="btnCacheClear">清理</button>
+            <button type="button" class="btn btn-tinted" id="btnCacheRebuild" title="清空全部缓存并启动一次只读预扫描重建索引">重建缓存</button>
+          </div>
+        </div>
+        <div class="cache-summary">
+          <span class="cache-summary-item">综合命中率 <b id="cacheOverallRate">—</b></span>
+          <span class="cache-summary-item">缓存容量 <b id="cacheSize">—</b></span>
+          <span class="cache-summary-item">扫描批次 <b id="cacheRuns">—</b></span>
+        </div>
+        <div class="cache-manage-grid" id="cacheManageGrid">
+          <div class="cache-box">
+            <div class="cache-box-head"><span class="cache-box-title">文件扫描缓存</span><span class="badge gray" id="cacheScanBadge">—</span></div>
+            <div class="cache-box-stats">
+              <div class="cache-stat"><span class="cache-stat-label">命中率</span><b class="cache-stat-value" id="cacheScanRate">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">索引记录</span><b class="cache-stat-value" id="cacheScanRecords">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">未变化跳过</span><b class="cache-stat-value" id="cacheScanSkipped">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">缺失记录</span><b class="cache-stat-value" id="cacheScanMissing">—</b></div>
+            </div>
+          </div>
+          <div class="cache-box">
+            <div class="cache-box-head"><span class="cache-box-title">AI 解析缓存</span><span class="badge gray" id="cacheParseBadge">—</span></div>
+            <div class="cache-box-stats">
+              <div class="cache-stat"><span class="cache-stat-label">命中率</span><b class="cache-stat-value" id="cacheParseRate">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">缓存记录</span><b class="cache-stat-value" id="cacheParseRecords">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">命中 / 未命中</span><b class="cache-stat-value" id="cacheParseHits">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">实际解析次数</span><b class="cache-stat-value" id="cacheParseInference">—</b></div>
+            </div>
+          </div>
+          <div class="cache-box">
+            <div class="cache-box-head"><span class="cache-box-title">远程元数据缓存</span><span class="badge gray" id="cacheMetaBadge">—</span></div>
+            <div class="cache-box-stats">
+              <div class="cache-stat"><span class="cache-stat-label">命中率</span><b class="cache-stat-value" id="cacheMetaRate">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">缓存记录</span><b class="cache-stat-value" id="cacheMetaRecords">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">有效期</span><b class="cache-stat-value" id="cacheMetaTtl">—</b></div>
+              <div class="cache-stat"><span class="cache-stat-label">断线降级</span><b class="cache-stat-value" id="cacheMetaFallbacks">—</b></div>
+            </div>
+          </div>
+        </div>
+        <div class="hint" id="cacheManageHint">缓存数据保存在持久化目录中，重建与清理只影响索引和解析结果，不触碰媒体文件。</div>
+      </div>
     </section>
 
     <!-- 存储 -->
@@ -156,10 +218,10 @@
     <!-- 定时任务 -->
     <section class="view hidden" id="view-schedule">
       <div class="card">
-        <div class="card-head">
+      <div class="card-head">
           <div>
             <div class="card-title" style="margin-bottom:4px">定时任务</div>
-            <div class="card-sub">一个定时任务绑定一条整理规则，到点只执行所选规则</div>
+            <div class="card-sub">整理任务按绑定规则归档文件；任务类型切换为「预扫描」后可选择文件夹只预热缓存</div>
           </div>
           <button class="btn btn-primary" id="btnAddSchedule">+ 新建定时任务</button>
         </div>
@@ -289,6 +351,213 @@
         </div>
         <div class="tmdb-preview hidden" id="tmdbPreview"></div>
       </div>
+      </div>
+    </section>
+
+    <!-- 缓存设置 -->
+    <section class="view hidden" id="view-cache">
+      <div class="cache-subnav-row">
+        <div class="seg-control cache-subnav" role="tablist" aria-label="缓存设置分区">
+          <button type="button" class="seg-item active" id="cacheTabSettings" role="tab" aria-selected="true" aria-controls="cachePaneSettings">设置</button>
+          <button type="button" class="seg-item" id="cacheTabContent" role="tab" aria-selected="false" aria-controls="cachePaneContent">缓存内容</button>
+          <button type="button" class="seg-item" id="cacheTabTMDB" role="tab" aria-selected="false" aria-controls="cachePaneTMDB">TMDB 缓存</button>
+        </div>
+      </div>
+      <div class="settings-wrap" id="cachePaneSettings" role="tabpanel" aria-labelledby="cacheTabSettings">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">缓存系统</div>
+              <div class="card-sub">文件扫描、AI 解析、TMDB 查询与远程元数据缓存共用 SQLite 数据库，重启后仍可复用；关闭后自动回退原有完整流程</div>
+            </div>
+            <span class="badge green" id="cacheStatusBadge">已启用</span>
+          </div>
+          <div class="tmdb-form">
+            <label class="switch-row"><span class="switch-label">启用缓存系统<small>总开关；关闭时各类缓存都不参与扫描、解析与 TMDB 查询，数据库文件保留</small></span><span class="switch"><input type="checkbox" id="cacheEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+          </div>
+          <div class="ai-save-row">
+            <div class="hint">只保存缓存系统总开关；其他卡片设置请分别保存。</div>
+            <button type="button" class="btn btn-primary" id="btnSaveCacheSystem">保存缓存系统</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">TMDB 缓存</div>
+              <div class="card-sub">整理与规则预览时，把 TMDB 命中的片名、年份和 ID 存入 SQLite；相同片名再次整理直接复用，不再请求 TMDB API</div>
+            </div>
+          </div>
+          <div class="tmdb-form">
+            <label class="switch-row"><span class="switch-label">启用 TMDB 查询缓存<small>按「查询片名 + 媒体类型 + 年份线索 + 语言」复用成功的查询结果；只缓存找到的条目，未找到与查询失败不缓存</small></span><span class="switch"><input type="checkbox" id="cacheTMDBEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">持久化 TMDB 查询结果<small>写入缓存数据库，服务重启后仍可命中；关闭时不使用也不写入持久缓存，回退 TMDB 原有查询与内存缓存</small></span><span class="switch"><input type="checkbox" id="cacheTMDBPersist"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <div class="hint">命中缓存时不调用 TMDB API；缓存未命中才查询 TMDB，查到后回写。没有配置 API Key 时，已有缓存仍可复用，未命中的文件保持原有的跳过校验行为。片名替换规则在命中缓存时同样生效，手动修改的片名不会被覆盖。已有结果可在「TMDB 缓存」标签查看；需要清理时，在总览「缓存管理」的清理范围中选择「TMDB 缓存」。</div>
+          </div>
+          <div class="ai-save-row">
+            <div class="hint">只保存本卡片的 TMDB 缓存设置，保存后立即生效。</div>
+            <button type="button" class="btn btn-primary" id="btnSaveCacheTMDB">保存 TMDB 缓存</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">文件扫描缓存</div>
+              <div class="card-sub">记录文件指纹与扫描批次，跳过未变化且上次已完成整理的文件；新增、修改、失败重试与规则变化仍会重新检查</div>
+            </div>
+          </div>
+          <div class="tmdb-form">
+            <label class="switch-row"><span class="switch-label">启用文件扫描缓存<small>记录每个文件的扫描状态与指纹，决定未变化文件是否跳过</small></span><span class="switch"><input type="checkbox" id="cacheFileEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">增量扫描<small>跳过指纹一致且上次已完成整理的文件；关闭后每次重新检查全部文件（AI 解析缓存仍可复用）</small></span><span class="switch"><input type="checkbox" id="cacheFileIncremental"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">持久化扫描状态<small>存入 SQLite，容器重启后恢复；关闭时回退原有完整扫描流程</small></span><span class="switch"><input type="checkbox" id="cacheFilePersist"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">确认已删除文件<small>只有完整成功且未取消/未出错的扫描批次，才把本次未发现的历史文件标记为 missing；断线或超时不会误删</small></span><span class="switch"><input type="checkbox" id="cacheFileDetectMissing"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <div class="form-grid">
+              <label class="field"><span>强制完整核对间隔（小时，0 = 不按时间强制）</span><input type="number" id="cacheVerifyHours" min="0" step="0.5" inputmode="decimal" placeholder="0 表示不按时间强制核对"></label>
+              <label class="field"><span>缺失记录保留天数（0 = 永久保留）</span><input type="number" id="cacheMissingRetention" min="0" step="1" inputmode="numeric" placeholder="仅清理已标记 missing 的记录"></label>
+            </div>
+            <div class="hint">达到强制核对间隔后，下一次扫描会重新检查全部未变化文件（解析缓存仍可命中）。缺失记录保留天数只清理已确认 missing 的扫描记录，不影响仍在使用的文件索引。</div>
+          </div>
+          <div class="ai-save-row">
+            <div class="hint">只保存本卡片的文件扫描缓存设置，保存后立即生效。</div>
+            <button type="button" class="btn btn-primary" id="btnSaveCacheFile">保存文件扫描缓存</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">AI 解析缓存</div>
+              <div class="card-sub">复用规则解析 / ONNX 推理的结构化结果；缓存键包含解析器版本、引擎、模型指纹、文件名、目录上下文与解析配置</div>
+            </div>
+          </div>
+          <div class="tmdb-form">
+            <label class="switch-row"><span class="switch-label">启用 AI 解析缓存<small>相同输入、相同解析上下文与相同模型版本直接复用结果，不再重复推理</small></span><span class="switch"><input type="checkbox" id="cacheParseEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">持久化解析结果<small>存入 SQLite，重启后仍可命中；关闭时回退原有解析流程</small></span><span class="switch"><input type="checkbox" id="cacheParsePersist"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">缓存规则解析结果<small>缓存内置规则解析器（regex）的输出</small></span><span class="switch"><input type="checkbox" id="cacheParseRule"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">缓存 ONNX 推理结果<small>缓存 ONNX 模型解析输出；与规则解析结果隔离，互不混用</small></span><span class="switch"><input type="checkbox" id="cacheParseOnnx"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <div class="form-grid">
+              <label class="field"><span>最大缓存记录数（0 = 不限制）</span><input type="number" id="cacheMaxEntries" min="0" step="1" inputmode="numeric" placeholder="默认 100000"></label>
+              <label class="field"><span>解析记录保存天数</span>
+                <select id="cacheRetentionDays" aria-label="解析记录保存天数">
+                  <option value="30" data-seg-label="30天">30 天</option>
+                  <option value="60" data-seg-label="60天">60 天</option>
+                  <option value="90" data-seg-label="90天">90 天</option>
+                  <option value="0" data-seg-label="永久">永久（不过期）</option>
+                </select>
+              </label>
+            </div>
+            <div class="hint">模型、tokenizer、labels 或解析器版本变化时会自动换用新的缓存键，旧缓存不会错误命中；保存天数按最后使用时间计算，超期记录会在保存设置、启动及后续解析时清理；超过最大记录数时优先淘汰最久未使用的记录。TMDB / 归档规则变化不影响解析缓存键。</div>
+            <div class="ai-save-row">
+              <div class="hint">只保存本卡片的 AI 解析缓存设置，保存后立即生效。</div>
+              <button type="button" class="btn btn-primary" id="btnSaveCacheParse">保存 AI 解析缓存</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">WebDAV / SMB 元数据缓存</div>
+              <div class="card-sub">持久化远程文件属性（大小、修改时间、ETag）并减少重复的 Stat / List 请求；远端短暂不可用时提供只读降级，绝不伪造完整目录遍历结果</div>
+            </div>
+          </div>
+          <div class="tmdb-form">
+            <label class="switch-row"><span class="switch-label">启用元数据缓存<small>仅作用于 WebDAV 与 SMB 存储，本地目录不受影响</small></span><span class="switch"><input type="checkbox" id="cacheMetaEnabled"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <label class="switch-row"><span class="switch-label">持久化元数据<small>存入 SQLite，容器重启后仍可复用；关闭后回退原有远程请求</small></span><span class="switch"><input type="checkbox" id="cacheMetaPersist"><span class="switch-track"><span class="switch-thumb"></span></span></span></label>
+            <div class="form-grid">
+              <label class="field"><span>元数据有效期（分钟，0 = 不缓存）</span><input type="number" id="cacheMetaTtlMinutes" min="0" step="1" inputmode="numeric" placeholder="默认 60 分钟"></label>
+            </div>
+            <div class="hint">有效期到期后重新向远程存储核对；写入、重命名、删除与建目录会自动失效对应路径的缓存。远端断开时仅只读 Stat 使用未过期缓存降级，完整扫描仍以真实遍历为准，避免误判文件缺失。</div>
+          </div>
+          <div class="ai-save-row">
+            <div class="hint">只保存本卡片的 WebDAV / SMB 元数据缓存设置，保存后立即生效。</div>
+            <button type="button" class="btn btn-primary" id="btnSaveCacheMeta">保存元数据缓存</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-wrap hidden" id="cachePaneContent" role="tabpanel" aria-labelledby="cacheTabContent">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">缓存概览</div>
+              <div class="card-sub">当前缓存数据库中实际保存的数据量与整体命中情况</div>
+            </div>
+            <span class="badge green" id="ccStatus">已启用</span>
+          </div>
+          <div class="cache-summary" style="margin-top:0">
+            <span class="cache-summary-item">数据库容量<b id="ccSize">—</b></span>
+            <span class="cache-summary-item">总命中率<b id="ccRate">—</b></span>
+            <span class="cache-summary-item">扫描批次<b id="ccRuns">—</b></span>
+            <span class="cache-summary-item">最近扫描<b id="ccLastRun">暂无</b></span>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="btnCacheContentRefresh">刷新</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">缓存条目</div>
+              <div class="card-sub">逐条展示缓存中保存的影视名称及其来源：AI 解析（模型 / 规则）、文件扫描或元数据缓存</div>
+            </div>
+          </div>
+          <div class="cache-entry-bar">
+            <div class="custom-select cache-clear-select" id="cacheEntrySourceWrap">
+              <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="cacheEntrySourceTrigger">
+                <span id="cacheEntrySourceText">全部来源</span><span class="cs-caret">▾</span>
+              </button>
+              <div class="cs-panel hidden" role="listbox" id="cacheEntrySourcePanel">
+                <div role="option" class="cs-option selected" data-value="all">全部来源</div>
+                <div role="option" class="cs-option" data-value="parse">AI 解析缓存</div>
+                <div role="option" class="cs-option" data-value="scan">文件扫描缓存</div>
+                <div role="option" class="cs-option" data-value="metadata">元数据缓存</div>
+              </div>
+              <input type="hidden" id="cacheEntrySource" value="all">
+            </div>
+            <input type="search" class="cache-entry-search" id="cacheEntrySearch" placeholder="搜索片名或文件名" aria-label="搜索片名或文件名">
+            <button type="button" class="btn" id="btnCacheEntryRefresh">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="cacheEntryTable">
+              <thead><tr><th>影视名称</th><th>来源</th><th>文件</th><th>更新时间</th><th>详情</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="cache-entry-foot">
+            <span class="card-sub" id="cacheEntryCount">暂无缓存条目</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="btnCacheEntryPrev">上一页</button>
+            <button type="button" class="btn" id="btnCacheEntryNext">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-wrap hidden" id="cachePaneTMDB" role="tabpanel" aria-labelledby="cacheTabTMDB">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title" style="margin-bottom:4px">TMDB 缓存</div>
+              <div class="card-sub">展示已持久化的 TMDB 命中结果：名称、年份与 TMDB ID；相同名称再次整理时直接复用这些信息</div>
+            </div>
+          </div>
+          <div class="cache-entry-bar">
+            <input type="search" class="cache-entry-search" id="tmdbCacheSearch" placeholder="搜索查询片名或 TMDB 片名" aria-label="搜索 TMDB 缓存片名">
+            <button type="button" class="btn" id="btnTMDBCacheRefresh">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="tmdbCacheTable">
+              <thead><tr><th>名称</th><th>年份</th><th>id</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="cache-entry-foot">
+            <span class="card-sub" id="tmdbCacheCount">暂无 TMDB 缓存</span>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="btnTMDBCachePrev">上一页</button>
+            <button type="button" class="btn" id="btnTMDBCacheNext">下一页</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -522,10 +791,28 @@
   <div class="modal-box sched-modal-box">
     <button type="button" class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div class="modal-title" id="scheduleModalTitle">新建定时任务</div>
-    <label class="field"><span>任务名称（可选，留空显示关联规则名）</span>
+    <div class="field sched-task-type-field">
+      <span>任务类型</span>
+      <div class="trigger-tabs" id="schTaskTypeTabs" role="tablist" aria-label="任务类型">
+        <button type="button" class="trigger-tab active" role="tab" aria-selected="true" data-task-type="organize">整理任务</button>
+        <button type="button" class="trigger-tab" role="tab" aria-selected="false" data-task-type="prescan">预扫描任务</button>
+      </div>
+      <div class="hint" id="schTaskTypeHint">按绑定的整理规则扫描并归档文件。</div>
+    </div>
+    <div class="field sched-task-type-field hidden" id="schScanScopeField">
+      <span>扫描范围（仅预扫描任务）</span>
+      <div class="tmdb-key-row sched-scope-row">
+        <span class="sched-scope-text" id="schScanScopeText">未选择</span>
+        <div class="spacer"></div>
+        <button type="button" class="btn" id="btnPickScanScope">选择文件夹</button>
+      </div>
+      <input type="hidden" id="schScanScope" value="">
+      <div class="hint">预扫描只更新缓存、不移动文件；选择具体文件夹可避免全量遍历远程存储。预扫描要求必须选择范围。</div>
+    </div>
+    <label class="field"><span id="schNameLabel">任务名称（可选，留空显示关联规则名）</span>
       <input type="text" id="schName" maxlength="40" placeholder="如：夜间整理电影">
     </label>
-    <div class="field">
+    <div class="field" id="schRuleField">
       <span>整理规则（必选，一个定时任务只执行一条规则）</span>
       <div class="custom-select" id="schRuleWrap">
         <button type="button" class="cs-trigger cs-trigger-box" aria-haspopup="listbox" aria-expanded="false" id="schRuleTrigger">
@@ -536,6 +823,7 @@
       </div>
     </div>
     <div class="sched-rule-preview" id="schRulePreview"></div>
+    <div class="hint hidden" id="schPrescanHint">预扫描任务会遍历全部启用的存储，提前更新文件扫描索引、AI 解析缓存与 WebDAV / SMB 元数据缓存；不会移动、重命名或删除任何文件。</div>
 
     <div class="field sched-trigger-field">
       <span>触发方式</span>

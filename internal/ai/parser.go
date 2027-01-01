@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -36,7 +37,21 @@ type MediaInfo struct {
 
 // Parse 解析文件名：优先使用 AI 模型，失败/未加载时降级规则解析。
 func Parse(filename string) MediaInfo {
+	return ParseWithEngine(ActiveEngine(), filename)
+}
+
+// ActiveEngine 返回当前实际可用的解析引擎：模型与词表就绪时为 onnx，否则为 regex。
+func ActiveEngine() string {
 	if Ready() {
+		return "onnx"
+	}
+	return "regex"
+}
+
+// ParseWithEngine 用指定引擎解析文件名。engine=onnx 但模型不可用或推理失败时回退规则解析；
+// 返回结果的 Engine 字段始终表示实际产出结果的引擎。
+func ParseWithEngine(engine, filename string) MediaInfo {
+	if engine == "onnx" && Ready() {
 		if info, ok := parseWithAI(filename); ok {
 			info.AI = true
 			info.Engine = "onnx"
@@ -341,6 +356,12 @@ var (
 	specialCLS  int64 = 2
 	specialSEP  int64 = 3
 	assetsReady bool
+
+	// modelFingerprint 在 LoadModelAssets 成功加载实际启用的模型及其依赖后计算一次。
+	modelFingerprint string
+	// regexFingerprint 是规则解析器（模式与解析流程版本）的指纹，按需计算一次。
+	regexFingerprint     string
+	regexFingerprintOnce sync.Once
 )
 
 // LoadModelAssets 加载模型配套的词表与标签文件。
@@ -361,12 +382,14 @@ func LoadModelAssets(modelPath, vocabPath string) error {
 	)
 	var vocab map[string]int64
 	var err error
+	chosenVocab := ""
 	for _, p := range candidates {
 		if _, statErr := os.Stat(p); statErr != nil {
 			continue
 		}
 		vocab, err = parseVocabFile(p)
 		if err == nil && len(vocab) > 0 {
+			chosenVocab = p
 			break
 		}
 	}
@@ -391,6 +414,7 @@ func LoadModelAssets(modelPath, vocabPath string) error {
 	}
 
 	labels := defaultAILabels
+	chosenLabels := ""
 	for _, p := range []string{filepath.Join(dir, "labels.json"), filepath.Join(dir, "labels.txt")} {
 		if _, statErr := os.Stat(p); statErr != nil {
 			continue
@@ -398,11 +422,17 @@ func LoadModelAssets(modelPath, vocabPath string) error {
 		labs, lerr := parseLabelsFile(p)
 		if lerr == nil && len(labs) > 0 {
 			labels = labs
+			chosenLabels = p
 			break
 		}
 	}
+	fp, err := computeModelFingerprint(modelPath, chosenVocab, chosenLabels, labels)
+	if err != nil {
+		return fmt.Errorf("计算模型指纹失败: %w", err)
+	}
 	aiLabels = labels
 	aiNumLabels = len(aiLabels)
+	modelFingerprint = fp
 	assetsReady = true
 	return nil
 }

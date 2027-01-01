@@ -15,10 +15,14 @@ import (
 // RuleJob 定时任务执行函数：taskID 是定时任务 ID，ruleID 是该任务绑定的整理规则 ID。
 type RuleJob func(ctx context.Context, taskID, ruleID string)
 
+// TypedJob 定时任务执行函数（含任务类型 organize / prescan）。
+type TypedJob func(ctx context.Context, taskID, ruleID, taskType string)
+
 // TaskSpec 一条定时任务配置。
 type TaskSpec struct {
 	ID              string
 	RuleID          string
+	TaskType        string // organize（默认）/ prescan
 	TriggerType     string // daily / interval / cron（兼容旧版自定义 cron）
 	Cron            string // daily 派生 cron；cron 类型的原始表达式
 	IntervalMinutes int    // interval 类型的间隔分钟数
@@ -36,6 +40,7 @@ type TaskStatus struct {
 type taskState struct {
 	id              string
 	ruleID          string
+	taskType        string
 	triggerType     string
 	cronExpr        string
 	intervalMinutes int
@@ -49,11 +54,11 @@ type taskState struct {
 
 // Scheduler 支持多条定时任务：daily/cron 交给 cron，interval 使用独立计时器按间隔触发。
 type Scheduler struct {
-	mu      sync.Mutex
-	c       *cron.Cron
-	tasks   map[string]*taskState
-	job     RuleJob
-	started bool
+	mu       sync.Mutex
+	c        *cron.Cron
+	tasks    map[string]*taskState
+	typedJob TypedJob
+	started  bool
 }
 
 func New() *Scheduler {
@@ -75,6 +80,15 @@ func ValidateCron(expr string) error {
 // Sync 按给定任务列表整体同步调度器。
 // 每条任务独立触发，并只把自身 ID 和绑定的规则 ID 交给 job。
 func (s *Scheduler) Sync(specs []TaskSpec, job RuleJob) error {
+	return s.SyncTyped(specs, func(ctx context.Context, taskID, ruleID, _ string) {
+		if job != nil {
+			job(ctx, taskID, ruleID)
+		}
+	})
+}
+
+// SyncTyped 按给定任务列表整体同步调度器，并把任务类型传给回调。
+func (s *Scheduler) SyncTyped(specs []TaskSpec, job TypedJob) error {
 	seen := make(map[string]bool, len(specs))
 	for _, spec := range specs {
 		if strings.TrimSpace(spec.ID) == "" {
@@ -122,7 +136,7 @@ func (s *Scheduler) Sync(specs []TaskSpec, job RuleJob) error {
 	}
 	old := s.tasks
 	s.tasks = make(map[string]*taskState, len(specs))
-	s.job = job
+	s.typedJob = job
 
 	for _, spec := range specs {
 		trigger := strings.ToLower(strings.TrimSpace(spec.TriggerType))
@@ -132,6 +146,7 @@ func (s *Scheduler) Sync(specs []TaskSpec, job RuleJob) error {
 		st := &taskState{
 			id:              spec.ID,
 			ruleID:          spec.RuleID,
+			taskType:        spec.TaskType,
 			triggerType:     trigger,
 			cronExpr:        strings.TrimSpace(spec.Cron),
 			intervalMinutes: spec.IntervalMinutes,
@@ -150,13 +165,21 @@ func (s *Scheduler) Sync(specs []TaskSpec, job RuleJob) error {
 			stop := make(chan struct{})
 			st.stop = stop
 			st.nextRun = time.Now().Add(interval)
-			go s.runInterval(st, job, stop, interval)
+			taskType := st.taskType
+			taskJob := func(ctx context.Context, taskID, ruleID string) {
+				job(ctx, taskID, ruleID, taskType)
+			}
+			go s.runInterval(st, taskJob, stop, interval)
 			continue
 		}
 
 		// 每条任务只闭包自己的 state 与 job；闭包捕获当次循环创建的 st，互不串任务。
+		taskType := st.taskType
+		taskJob := func(ctx context.Context, taskID, ruleID string) {
+			job(ctx, taskID, ruleID, taskType)
+		}
 		id, err := s.c.AddFunc(st.cronExpr, func() {
-			s.runTask(st, job)
+			s.runTask(st, taskJob)
 		})
 		if err != nil {
 			return fmt.Errorf("注册定时任务 %s 失败: %w", spec.ID, err)

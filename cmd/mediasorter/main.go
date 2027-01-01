@@ -111,6 +111,8 @@ func main() {
 	// 调度器 + HTTP 服务
 	sch := newScheduler()
 	srv := api.NewServer(cfg, mgr, sch, *authToken)
+	defer srv.Close()
+	srv.OpenCache()
 	if err := srv.StartScheduler(); err != nil {
 		log.Printf("[scheduler] 启动失败: %v", err)
 	}

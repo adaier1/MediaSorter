@@ -7,17 +7,19 @@ import (
 	"io"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Entry 一个文件/目录条目。
 type Entry struct {
-	Name     string    `json:"name"`
-	Path     string    `json:"path"` // 后端内相对路径（正斜杠）
-	IsDir    bool      `json:"is_dir"`
-	Size     int64     `json:"size"`
-	ModTime  time.Time `json:"mod_time"`
-	StorageID string   `json:"storage_id"`
+	Name      string    `json:"name"`
+	Path      string    `json:"path"` // 后端内相对路径（正斜杠）
+	IsDir     bool      `json:"is_dir"`
+	Size      int64     `json:"size"`
+	ModTime   time.Time `json:"mod_time"`
+	StorageID string    `json:"storage_id"`
+	ETag      string    `json:"etag,omitempty"` // 远程存储 ETag（可选）；本地/SMB 为空
 }
 
 // Backend 存储后端接口。所有路径均使用正斜杠的相对路径。
@@ -56,7 +58,9 @@ type Backend interface {
 
 // Manager 管理所有存储后端实例。
 type Manager struct {
-	backends map[string]Backend
+	backends  map[string]Backend
+	mu        sync.RWMutex
+	decorator func(Backend) Backend
 }
 
 func NewManager() *Manager {
@@ -65,6 +69,9 @@ func NewManager() *Manager {
 
 // Register 注册/替换一个后端。
 func (m *Manager) Register(b Backend) {
+	b = m.Decorate(b)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if old, ok := m.backends[b.ID()]; ok {
 		_ = old.Close()
 	}
@@ -73,17 +80,23 @@ func (m *Manager) Register(b Backend) {
 
 // Get 按 ID 获取后端。
 func (m *Manager) Get(id string) (Backend, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	b, ok := m.backends[id]
 	return b, ok
 }
 
 // All 返回所有后端。
 func (m *Manager) All() map[string]Backend {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return m.backends
 }
 
 // Remove 移除后端。
 func (m *Manager) Remove(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if b, ok := m.backends[id]; ok {
 		_ = b.Close()
 		delete(m.backends, id)

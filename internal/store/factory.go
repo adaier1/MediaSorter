@@ -48,3 +48,21 @@ func (m *Manager) SyncAll(storages []config.Storage) error {
 	}
 	return errors.Join(errs...)
 }
+
+// SetDecorator 设置后端装饰器（如 WebDAV / SMB 元数据缓存），对后续注册的所有后端生效。
+func (m *Manager) SetDecorator(fn func(Backend) Backend) {
+	m.mu.Lock()
+	m.decorator = fn
+	m.mu.Unlock()
+}
+
+// Decorate 按当前装饰器包装一个后端（未设置时原样返回）。
+func (m *Manager) Decorate(b Backend) Backend {
+	m.mu.RLock()
+	fn := m.decorator
+	m.mu.RUnlock()
+	if fn == nil || b == nil {
+		return b
+	}
+	return fn(b)
+}
