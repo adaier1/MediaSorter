@@ -1,0 +1,1427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工作台 · MediaSorter 重设计样品</title>
+<style>
+/* ============================================================
+   MediaSorter WebUI · 简化版样品
+   中性灰 + 单一品牌绿；仅告警使用少量暗红。
+   所有数据均为虚构演示数据，不连接真实服务。
+   ============================================================ */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --surface-soft: #fafbf9;
+  --line: #e5e8e2;
+  --line-strong: #d5dbd3;
+  --ink: #1a211b;
+  --ink-2: #4f5a50;
+  --ink-3: #7c877d;
+  --ink-4: #a5ada4;
+  --accent: #267a4a;
+  --accent-strong: #1d603c;
+  --accent-soft: #ebf3ee;
+  --accent-line: #c8ddcf;
+  --danger: #ad4e47;
+  --danger-soft: #faefee;
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 1px 2px rgba(20, 27, 21, .035);
+  --font: "Segoe UI Variable Text", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "Cascadia Code", ui-monospace, Consolas, monospace;
+  --ease: cubic-bezier(.22, .75, .25, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+svg { display: block; }
+[hidden] { display: none !important; }
+::selection { background: var(--accent-soft); color: var(--accent-strong); }
+:focus-visible { outline: 2px solid rgba(38, 122, 74, .5); outline-offset: 2px; border-radius: 6px; }
+.ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ic.xs { width: 12px; height: 12px; }
+.ic.sm { width: 15px; height: 15px; }
+.ic.fill { fill: currentColor; stroke: none; }
+.spin { animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.content::-webkit-scrollbar, .sidebar::-webkit-scrollbar, .modal-body::-webkit-scrollbar, .search-results::-webkit-scrollbar { width: 8px; }
+.content::-webkit-scrollbar-thumb, .sidebar::-webkit-scrollbar-thumb, .modal-body::-webkit-scrollbar-thumb, .search-results::-webkit-scrollbar-thumb { background: #d9dfd8; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+
+/* ---------- 壳层：两栏，无最左图标轨、无右侧简报 ---------- */
+.app { display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100vh; }
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 18px 12px 14px;
+  overflow-y: auto;
+  z-index: 50;
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 20px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; border-radius: 8px; }
+.brand-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; box-shadow: 0 1px 2px rgba(20, 40, 25, .14); }
+.brand-mark svg { width: 17px; height: 17px; }
+.brand b { display: block; font-size: 15px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; }
+.brand small { display: block; margin-top: 2px; font-size: 10px; color: var(--ink-4); letter-spacing: .03em; }
+.nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.nav-label { padding: 16px 10px 5px; font-size: 10px; font-weight: 600; letter-spacing: .08em; color: var(--ink-4); }
+.nav-label:first-child { padding-top: 2px; }
+.nav-link { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; text-align: left; font-size: 12.5px; color: var(--ink-2); transition: background .14s, color .14s; }
+.nav-link .ic { width: 17px; height: 17px; color: #8a958b; transition: color .14s; }
+.nav-link:hover { background: #f3f5f2; color: var(--ink); }
+.nav-link.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.nav-link.active .ic { color: var(--accent); }
+.nav-count { margin-left: auto; font-size: 10.5px; font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.nav-link.active .nav-count { color: var(--accent-strong); }
+.side-foot { margin-top: 12px; padding: 13px 8px 0; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--ink-3); line-height: 1.5; }
+.engine-row { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-weight: 550; }
+.engine-row .version { margin-left: auto; color: var(--ink-4); font-weight: 400; }
+.engine-sub { margin-top: 2px; color: var(--ink-4); }
+.icon-btn.side-close { display: none; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.topbar {
+  flex: none; height: 60px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 320px) auto;
+  align-items: center; gap: 20px;
+  padding: 0 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  position: relative; z-index: 20;
+}
+.topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.icon-btn.menu-btn { display: none; }
+.crumb { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb-root { color: var(--ink-3); }
+.crumb-sep { color: #c1c9c0; }
+.crumb b { font-weight: 600; color: var(--ink); }
+.search { position: relative; width: 100%; max-width: 320px; justify-self: center; min-width: 0; }
+.search-box { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 9px; background: #f4f6f3; border: 1px solid transparent; transition: background .14s, border-color .14s, box-shadow .14s; }
+.search-box > .ic { width: 16px; height: 16px; color: var(--ink-3); }
+.search-box:focus-within { background: #fff; border-color: var(--accent-line); box-shadow: 0 0 0 3px rgba(38, 122, 74, .08); }
+.search-box input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12.5px; color: var(--ink); }
+.search-box input::placeholder { color: var(--ink-4); }
+.search-box kbd { flex: none; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-family: var(--font); font-size: 10px; color: var(--ink-3); }
+.search-results { position: absolute; top: calc(100% + 7px); left: 0; right: 0; z-index: 60; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 16px 40px rgba(18, 25, 19, .12); max-height: 360px; overflow-y: auto; }
+.search-label { padding: 5px 8px 4px; font-size: 10px; color: var(--ink-4); font-weight: 600; }
+.search-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px; border-radius: 8px; text-align: left; }
+.search-item:hover, .search-item:focus-visible { background: #f4f6f3; }
+.si-ic { width: 28px; height: 28px; border-radius: 8px; background: #f3f5f2; color: var(--ink-2); display: grid; place-items: center; flex: none; }
+.si-ic .ic { width: 15px; height: 15px; }
+.si-main { min-width: 0; flex: 1; }
+.si-main b { display: block; font-size: 12px; font-weight: 600; }
+.si-main span { display: block; margin-top: 1px; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-empty { padding: 18px 10px; text-align: center; font-size: 11.5px; color: var(--ink-3); }
+.top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; }
+
+/* 按钮 / 输入 / 徽章 */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 13px; border: 1px solid transparent; border-radius: 9px; font-size: 12.5px; font-weight: 550; white-space: nowrap; transition: background .14s, border-color .14s; }
+.btn .ic { width: 15px; height: 15px; }
+.btn-primary { background: #1e2620; color: #fff; border-color: #1e2620; }
+.btn-primary:hover { background: #2b352d; }
+.btn-primary:disabled, .btn.is-busy { opacity: .7; cursor: default; }
+.btn-outline { background: #fff; border-color: var(--line-strong); color: #364138; }
+.btn-outline:hover { background: #f7f9f6; border-color: #c9d1c8; }
+.btn-ghost { color: var(--ink-2); }
+.btn-ghost:hover { background: #ecefeb; color: var(--ink); }
+.btn-sm { height: 29px; padding: 0 9px; border-radius: 8px; font-size: 11.5px; }
+.btn-sm .ic { width: 13px; height: 13px; }
+.btn-danger { color: var(--danger); }
+.btn-danger:hover { background: var(--danger-soft); }
+.text-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 5px; border-radius: 6px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.text-btn:hover { color: var(--ink); background: #eef1ed; }
+.text-btn .ic { width: 13px; height: 13px; }
+.icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--ink-3); flex: none; }
+.icon-btn:hover { background: #eef1ed; color: var(--ink); }
+.icon-btn.sm { width: 28px; height: 28px; }
+.icon-btn .ic { width: 16px; height: 16px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; background: #f1f3ef; color: var(--ink-2); font-size: 10.5px; font-weight: 550; white-space: nowrap; line-height: 1; }
+.badge.green { background: var(--accent-soft); color: var(--accent-strong); }
+.badge.danger { background: var(--danger-soft); color: var(--danger); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); flex: none; }
+.dot.green { background: var(--accent); }
+.dot.danger { background: var(--danger); }
+
+/* 开关 / 分段 / 输入 */
+.switch { position: relative; display: inline-flex; align-items: center; flex: none; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch-track { width: 40px; height: 22px; border-radius: 99px; background: #d7ddd6; display: block; position: relative; transition: background .18s var(--ease); }
+.switch-thumb { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(20, 30, 22, .18); transition: transform .18s var(--ease); }
+.switch input:checked + .switch-track { background: var(--accent); }
+.switch input:checked + .switch-track .switch-thumb { transform: translateX(18px); }
+.switch input:focus-visible + .switch-track { box-shadow: 0 0 0 3px rgba(38, 122, 74, .18); }
+.switch input:disabled + .switch-track { opacity: .45; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; background: #f1f3ef; border-radius: 8px; }
+.seg-btn { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 11px; color: var(--ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.seg-btn:hover { color: var(--ink); }
+.seg-btn.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(20, 30, 22, .07); }
+.input { width: 100%; height: 35px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 9px; background: #fff; font-size: 12px; color: var(--ink); transition: border-color .14s, box-shadow .14s; }
+.input::placeholder { color: var(--ink-4); }
+.input:hover { border-color: #c6cec5; }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(38, 122, 74, .09); }
+
+/* 内容区 */
+.content { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 28px; }
+.content-inner { max-width: 1100px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+.page-head h1 { font-size: 23px; font-weight: 650; letter-spacing: -.025em; line-height: 1.2; }
+.page-sub { margin-top: 5px; font-size: 11.5px; color: var(--ink-3); }
+.page-meta { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; flex: none; }
+.page-note { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.live-line { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+.status-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 15px; font-size: 11.5px; color: var(--ink-3); }
+.status-line .sep { color: #c3cbc2; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 18px 12px; }
+.panel-title { font-size: 13.5px; font-weight: 650; letter-spacing: -.005em; }
+.panel-sub { margin-top: 2px; font-size: 10.5px; color: var(--ink-3); }
+.panel-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inline-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 14px; font-size: 11.5px; color: var(--ink-3); }
+.inline-summary b { color: var(--ink); font-weight: 600; }
+.inline-summary .sep { color: #c3cbc2; }
+.demo-note { margin-top: 14px; font-size: 10.5px; line-height: 1.6; color: var(--ink-4); }
+.empty { padding: 28px 16px; text-align: center; font-size: 11.5px; color: var(--ink-3); }
+
+/* 总览 */
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 18px; padding: 4px 0; }
+.metric { padding: 15px 22px; min-width: 0; }
+.metric + .metric { border-left: 1px solid var(--line); }
+.metric-label { font-size: 11.5px; color: var(--ink-3); }
+.metric-value { margin-top: 6px; font-size: 31px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.metric-foot { margin-top: 6px; font-size: 11px; color: var(--ink-3); }
+.metric-foot .up { color: var(--accent); font-weight: 600; }
+.text-tabs { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.text-tab { padding: 3px 0; border-bottom: 1.5px solid transparent; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; transition: color .14s, border-color .14s; }
+.text-tab:hover { color: var(--ink); }
+.text-tab.active { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+.act-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 12px 18px; border-top: 1px solid #f1f3ef; }
+.act-ic { width: 28px; height: 28px; border-radius: 50%; background: #f3f5f2; color: #6e7a70; display: grid; place-items: center; }
+.act-ic .ic { width: 14px; height: 14px; }
+.act-text { font-size: 12.5px; line-height: 1.5; color: #3a443b; }
+.act-text b { font-weight: 600; color: var(--ink); }
+.act-meta { margin-top: 2px; font-size: 10.5px; color: var(--ink-4); }
+
+/* 待整理 */
+.group { margin-bottom: 12px; overflow: hidden; }
+.group-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
+.group-name { font-size: 13px; font-weight: 650; }
+.group-count { margin-left: auto; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+.q-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid #f1f3ef; }
+.group-head + .q-row { border-top: 0; }
+.q-row.excluded { opacity: .52; background: #fbfcfb; }
+.q-main { flex: 1; min-width: 0; }
+.q-file { font-size: 12.5px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; font-size: 10.5px; color: var(--ink-3); }
+.q-sub > .ic { color: #bcc5bc; }
+.q-storage { flex: none; color: var(--ink-3); }
+.q-target { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.q-row.missed .q-target { color: var(--danger); font-weight: 550; }
+.q-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.row-note { flex: none; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+
+/* 最近完成 */
+.history-row { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.35fr) auto; align-items: center; gap: 18px; padding: 13px 18px; border-top: 1px solid #f1f3ef; }
+.history-row:first-child { border-top: 0; }
+.h-title { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.h-meta { margin-top: 3px; font-size: 10.5px; color: var(--ink-3); }
+.h-path { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.h-time { font-size: 10.5px; color: var(--ink-4); text-align: right; white-space: nowrap; }
+
+/* 存储 */
+.list-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(170px, .9fr) auto; align-items: center; gap: 20px; padding: 16px 18px; border-top: 1px solid #f1f3ef; }
+.list-row:first-child { border-top: 0; }
+.storage-name { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 13px; font-weight: 600; }
+.storage-name > .ic { color: var(--ink-3); width: 16px; height: 16px; }
+.storage-addr { margin-top: 4px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-bar { height: 5px; border-radius: 99px; overflow: hidden; background: #edf0ec; }
+.usage-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); opacity: .72; }
+.usage-text { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+.storage-actions { display: flex; align-items: center; gap: 2px; }
+
+/* 整理规则 */
+.rule-row { padding: 16px 18px; border-top: 1px solid #f1f3ef; }
+.rule-row:first-child { border-top: 0; }
+.rule-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.rule-title { font-size: 13px; font-weight: 650; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.rule-desc { margin-top: 3px; font-size: 11.5px; color: var(--ink-3); line-height: 1.55; }
+.rule-side { display: flex; align-items: center; gap: 8px; flex: none; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+.rule-tpl { margin-top: 10px; padding: 8px 10px; background: var(--surface-soft); border: 1px solid #eef1ec; border-radius: 8px; font-family: var(--mono); font-size: 10.5px; color: #5d695f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rule-bottom { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; }
+.rule-meta { font-size: 10.5px; color: var(--ink-4); }
+.rule-bottom .spacer { flex: 1; }
+
+/* 定时任务 */
+.sched-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: flex-start; gap: 14px; padding: 16px 18px; border-top: 1px solid #f1f3ef; }
+.sched-row:first-child { border-top: 0; }
+.sched-row.off .sched-main { opacity: .55; }
+.sched-name { font-size: 13px; font-weight: 600; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.sched-desc { margin-top: 3px; font-size: 11px; color: var(--ink-3); line-height: 1.55; }
+.sched-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; margin-top: 7px; font-size: 10.5px; color: var(--ink-3); }
+.sched-meta code { font-family: var(--mono); font-size: 10px; color: var(--ink-4); }
+.sched-actions { display: flex; align-items: center; gap: 2px; }
+
+/* 设置类页面 */
+.settings-panel { padding: 18px 20px; margin-bottom: 16px; }
+.section-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.section-top h2 { font-size: 14px; font-weight: 650; }
+.section-top p { margin-top: 3px; font-size: 11px; line-height: 1.55; color: var(--ink-3); max-width: 660px; }
+.radio-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.radio-option { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; text-align: left; transition: border-color .14s, background .14s; }
+.radio-option:hover { border-color: #c0cbc1; }
+.radio-option.selected { border-color: var(--accent-line); background: var(--accent-soft); }
+.radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #bac5bb; display: grid; place-items: center; flex: none; background: #fff; }
+.radio-option.selected .radio { border-color: var(--accent); }
+.radio-option.selected .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.radio-copy { min-width: 0; }
+.radio-title { display: block; font-size: 12.5px; font-weight: 600; }
+.radio-sub { display: block; margin-top: 2px; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 0; border-top: 1px solid #f1f3ef; }
+.setting-row:first-of-type { border-top: 0; padding-top: 0; }
+.setting-copy { min-width: 0; }
+.setting-copy b { display: block; font-size: 12.5px; font-weight: 550; color: var(--ink); }
+.setting-copy small { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.55; color: var(--ink-3); }
+.divider { height: 1px; background: #f1f3ef; margin: 2px 0; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid #f1f3ef; }
+.field-row .field-label { flex: 0 0 30%; font-size: 11.5px; line-height: 1.45; color: var(--ink-2); }
+.field-row .field-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
+.field-row .field-control.stretch { justify-content: stretch; }
+.form-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid #f1f3ef; }
+.form-hint { flex: 1; min-width: 180px; font-size: 10.5px; line-height: 1.55; color: var(--ink-4); }
+.try-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.try-row .input { flex: 1; min-width: 180px; }
+.result-line { display: flex; align-items: flex-start; gap: 7px; margin-top: 12px; font-size: 11.5px; line-height: 1.55; color: var(--ink-2); }
+.result-line .ic { width: 15px; height: 15px; margin-top: 2px; }
+.result-line.ok .ic { color: var(--accent); }
+.result-line.miss .ic { color: var(--danger); }
+.result-line b { color: var(--ink); font-weight: 600; }
+.result-line .muted { color: var(--ink-3); }
+
+/* 缓存 */
+.sub-tabs { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; border-bottom: 1px solid var(--line); width: 100%; overflow-x: auto; }
+.sub-tab { flex: none; padding: 7px 2px 9px; border-bottom: 1.5px solid transparent; margin-bottom: -1px; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.sub-tab:hover { color: var(--ink); }
+.sub-tab.active { color: var(--ink); font-weight: 600; border-color: var(--ink); }
+.cache-setting { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 13px 0; border-top: 1px solid #f1f3ef; }
+.cache-setting:first-child { border-top: 0; }
+.cache-setting-copy { min-width: 0; flex: 1; }
+.cache-setting h3 { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.cache-setting p { margin-top: 3px; font-size: 10.5px; line-height: 1.55; color: var(--ink-3); max-width: 700px; }
+.cache-setting small { display: block; margin-top: 4px; font-size: 10px; color: var(--ink-4); }
+.table-panel { padding: 0; overflow: hidden; }
+.table-scroll { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.data-table th { padding: 9px 16px; background: var(--surface-soft); border-bottom: 1px solid var(--line); text-align: left; font-size: 10px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+.data-table td { padding: 10px 16px; border-top: 1px solid #f1f3ef; color: var(--ink-2); vertical-align: middle; }
+.data-table tr:first-child td { border-top: 0; }
+.data-table td b { color: var(--ink); font-weight: 600; }
+.data-table .mono { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+.data-table .nowrap { white-space: nowrap; }
+.table-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface-soft); font-size: 10.5px; color: var(--ink-3); }
+
+/* 日志 */
+.log-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 18px; background: var(--surface-soft); border-bottom: 1px solid var(--line); }
+.log-row { display: grid; grid-template-columns: 64px 64px 128px minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px 18px; border-top: 1px solid #f1f3ef; }
+.log-row:first-child { border-top: 0; }
+.log-time { font-family: var(--mono); font-size: 10px; color: var(--ink-4); padding-top: 3px; white-space: nowrap; }
+.log-source { padding-top: 2px; font-size: 11px; font-weight: 550; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-msg { font-size: 11.5px; line-height: 1.55; color: var(--ink-2); word-break: break-word; }
+.log-toolbar .meta { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--ink-3); }
+
+/* 账号 / 表单 / 运行环境 */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > span { font-size: 11px; color: var(--ink-2); font-weight: 500; }
+.field input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 9px; background: #fff; font-size: 12px; color: var(--ink); transition: border-color .14s, box-shadow .14s; }
+.field input::placeholder { color: var(--ink-4); }
+.field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(38, 122, 74, .09); }
+.note-text { margin-top: 12px; font-size: 10.5px; line-height: 1.6; color: var(--ink-3); }
+.info-grid { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.info-cell { padding: 11px 13px; border-left: 1px solid var(--line); min-width: 0; }
+.info-cell:first-child { border-left: 0; }
+.info-cell span { display: block; font-size: 10px; color: var(--ink-4); }
+.info-cell b { display: block; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 弹窗 */
+.modal-root { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; }
+.modal-backdrop { position: absolute; inset: 0; background: rgba(20, 26, 21, .32); opacity: 0; transition: opacity .16s var(--ease); }
+.modal-root.open .modal-backdrop { opacity: 1; }
+.modal-box { position: relative; width: min(520px, calc(100vw - 28px)); max-height: 82vh; display: flex; flex-direction: column; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 64px rgba(18, 25, 19, .18); opacity: 0; transform: translateY(6px); transition: opacity .16s var(--ease), transform .18s var(--ease); }
+.modal-root.open .modal-box { opacity: 1; transform: none; }
+.modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 0; }
+.modal-head h2 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.modal-head p { margin-top: 4px; font-size: 11px; line-height: 1.55; color: var(--ink-3); }
+.modal-body { padding: 14px 20px 16px; overflow-y: auto; }
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; background: var(--surface-soft); border-top: 1px solid #f1f3ef; flex-wrap: wrap; }
+.modal-foot .push { margin-right: auto; }
+.modal-close { margin: -4px -5px 0 0; }
+.modal-section { margin: 12px 0 6px; font-size: 10.5px; font-weight: 600; color: var(--ink-3); }
+.modal-section:first-child { margin-top: 0; }
+.scan-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 12px; padding: 10px 0; border-top: 1px solid #f1f3ef; }
+.scan-line:first-child { border-top: 0; padding-top: 0; }
+.scan-label { flex: 0 0 74px; font-size: 11px; color: var(--ink-3); }
+.scan-value { font-size: 12.5px; font-weight: 550; color: var(--ink); }
+.scan-line small { margin-left: auto; font-size: 10.5px; color: var(--ink-3); }
+.modal-note { margin-top: 11px; font-size: 10.5px; line-height: 1.6; color: var(--ink-3); }
+.modal-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.modal-info b { font-size: 13px; font-weight: 650; }
+.tpl-box { padding: 9px 11px; margin-bottom: 8px; background: var(--surface-soft); border: 1px solid #edf1ec; border-radius: 8px; }
+.tpl-box span { display: block; margin-bottom: 3px; font-size: 9.5px; color: var(--ink-4); }
+.tpl-box code { display: block; font-family: var(--mono); font-size: 10px; color: #536156; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.preview-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.preview-row { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1.08fr); align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid #f1f3ef; font-size: 10.5px; }
+.preview-row:first-child { border-top: 0; }
+.pv-from { min-width: 0; font-family: var(--mono); font-size: 10px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-arrow { color: #b7c0b7; display: grid; place-items: center; }
+.pv-arrow .ic { width: 13px; height: 13px; }
+.pv-to { min-width: 0; font-family: var(--mono); font-size: 10px; font-weight: 550; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-to.miss { font-family: var(--font); font-weight: 600; color: var(--danger); }
+
+/* 提示条 */
+.toast-stack { position: fixed; left: 50%; bottom: 24px; z-index: 200; display: flex; flex-direction: column; align-items: center; gap: 8px; transform: translateX(-50%); pointer-events: none; width: max-content; max-width: calc(100vw - 28px); }
+.toast { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 9px 13px; border-radius: 10px; background: #1c231d; color: #fff; font-size: 11.5px; line-height: 1.4; box-shadow: 0 10px 28px rgba(16, 23, 17, .2); opacity: 0; transform: translateY(6px); transition: opacity .18s var(--ease), transform .2s var(--ease); }
+.toast.show { opacity: 1; transform: none; }
+.toast.out { opacity: 0; transform: translateY(4px); }
+.toast .ic { width: 14px; height: 14px; color: #b7d8c2; }
+.scrim { display: none; }
+
+/* 响应式 */
+@media (max-width: 1100px) {
+  .topbar { padding: 0 20px; gap: 14px; }
+  .content { padding: 24px 20px 28px; }
+}
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 248px; border-right: 0; transform: translateX(-105%); transition: transform .22s var(--ease); box-shadow: 18px 0 50px rgba(18, 25, 19, .12); }
+  .sidebar.open { transform: none; }
+  .icon-btn.menu-btn, .icon-btn.side-close { display: inline-grid; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(18, 25, 19, .3); opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .scrim.show { opacity: 1; pointer-events: auto; }
+  .topbar { grid-template-columns: minmax(0, 1fr) minmax(170px, 240px) auto; gap: 12px; padding: 0 18px; }
+  .crumb-root, .crumb-sep { display: none; }
+}
+@media (max-width: 720px) {
+  body { overflow: auto; }
+  .topbar { grid-template-columns: minmax(0, 1fr) auto; height: 56px; padding: 0 13px; gap: 8px; }
+  .search { display: none; }
+  .top-actions .btn-ghost { display: none; }
+  .content { padding: 18px 14px 28px; }
+  .page-head { flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
+  .page-head h1 { font-size: 21px; }
+  .page-meta { justify-content: flex-start; }
+  .metrics { grid-template-columns: 1fr; }
+  .metric { padding: 14px 16px; }
+  .metric + .metric { border-left: 0; border-top: 1px solid var(--line); }
+  .panel-head { padding: 14px 14px 10px; }
+  .panel-tools { width: 100%; justify-content: space-between; }
+  .act-row { grid-template-columns: 28px minmax(0, 1fr); row-gap: 6px; padding: 11px 14px; }
+  .act-row > .badge { grid-column: 2; justify-self: start; }
+  .group-head { padding: 11px 14px; }
+  .q-row { align-items: flex-start; padding: 11px 14px; }
+  .q-actions { padding-top: 1px; }
+  .history-row, .storage-row { grid-template-columns: 1fr; align-items: start; gap: 8px; padding: 13px 14px; }
+  .h-time { text-align: left; }
+  .rule-top { flex-direction: column; gap: 10px; }
+  .rule-side { width: 100%; justify-content: space-between; }
+  .sched-row { padding: 14px; gap: 10px; }
+  .settings-panel { padding: 15px 14px; }
+  .radio-list, .form-grid { grid-template-columns: 1fr; }
+  .setting-row { align-items: flex-start; }
+  .field-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .field-row .field-label { flex: none; }
+  .field-row .field-control { justify-content: flex-start; width: 100%; }
+  .field-row .field-control .seg { width: 100%; }
+  .field-row .field-control .seg .seg-btn { flex: 1; justify-content: center; }
+  .cache-setting { gap: 12px; }
+  .log-toolbar { padding: 11px 14px; }
+  .log-row { grid-template-columns: 56px 58px minmax(0, 1fr); gap: 8px; padding: 9px 14px; }
+  .log-source { display: none; }
+  .info-grid { grid-template-columns: 1fr 1fr; }
+  .info-cell:nth-child(odd) { border-left: 0; }
+  .info-cell:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .modal-root { padding: 10px; }
+  .modal-box { max-height: 88vh; }
+  .modal-head { padding: 16px 16px 0; }
+  .modal-body { padding: 13px 16px 15px; }
+  .modal-foot { padding: 11px 16px; }
+  .preview-row { grid-template-columns: 1fr; gap: 3px; }
+  .pv-arrow { display: none; }
+  .scan-line small { margin-left: 0; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.5A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.5Z"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="18" r="2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/><rect x="10" y="10" width="4" height="4" rx="1"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5M3 17l9 5 9-5"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Zm0 0Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 8.1A7 7 0 0 1 19 10M17.9 15.9A7 7 0 0 1 5 14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.8 2.4 17.4A2 2 0 0 0 4.1 20.4h15.8a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11a2.8 2.8 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="m8 2 4 4 4-4"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.7-9.9A7 7 0 0 1 19.5 10a4 4 0 0 1-.5 8Z"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h.01M7 15h.01M11 9h6M11 15h4"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11l-1 8.5L18.5 10H12Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 7.6 7.5 9.5 4.4-1.9 7.5-5.1 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar" aria-label="主导航">
+    <div class="side-head">
+      <a class="brand" href="#dashboard" data-nav="dashboard" aria-label="MediaSorter 工作台">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/></svg></span>
+        <span><b>MediaSorter</b><small>影视整理</small></span>
+      </a>
+      <button class="icon-btn side-close" type="button" data-action="close-sidebar" aria-label="关闭导航"><svg class="ic"><use href="#i-x"></use></svg></button>
+    </div>
+    <nav class="nav" aria-label="页面">
+      <div class="nav-label">工作</div>
+      <button class="nav-link" type="button" data-nav="dashboard"><svg class="ic"><use href="#i-grid"></use></svg><span>工作台</span></button>
+      <button class="nav-link" type="button" data-nav="queue"><svg class="ic"><use href="#i-inbox"></use></svg><span>待整理</span><span class="nav-count" data-count="queue">12</span></button>
+      <button class="nav-link" type="button" data-nav="history"><svg class="ic"><use href="#i-check-circle"></use></svg><span>最近完成</span></button>
+      <div class="nav-label">媒体库</div>
+      <button class="nav-link" type="button" data-nav="storages"><svg class="ic"><use href="#i-database"></use></svg><span>存储</span></button>
+      <button class="nav-link" type="button" data-nav="rules"><svg class="ic"><use href="#i-sliders"></use></svg><span>整理规则</span></button>
+      <button class="nav-link" type="button" data-nav="schedule"><svg class="ic"><use href="#i-calendar"></use></svg><span>定时任务</span></button>
+      <div class="nav-label">系统</div>
+      <button class="nav-link" type="button" data-nav="ai"><svg class="ic"><use href="#i-cpu"></use></svg><span>识别设置</span></button>
+      <button class="nav-link" type="button" data-nav="cache"><svg class="ic"><use href="#i-layers"></use></svg><span>缓存</span></button>
+      <button class="nav-link" type="button" data-nav="logs"><svg class="ic"><use href="#i-file-text"></use></svg><span>运行日志</span></button>
+      <button class="nav-link" type="button" data-nav="settings"><svg class="ic"><use href="#i-settings"></use></svg><span>设置</span></button>
+    </nav>
+    <div class="side-foot">
+      <div class="engine-row"><span class="dot green"></span><span>引擎就绪</span><span class="version">v1.0.0</span></div>
+      <div class="engine-sub">MediaSorterV6A · int8</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="icon-btn menu-btn" id="menuBtn" type="button" data-action="open-sidebar" aria-label="打开导航"><svg class="ic"><use href="#i-menu"></use></svg></button>
+        <div class="crumb" aria-label="当前位置"><span class="crumb-root">MediaSorter</span><span class="crumb-sep">/</span><b id="crumbCurrent">工作台</b></div>
+      </div>
+      <div class="search" id="searchWrap">
+        <label class="search-box" for="searchInput">
+          <svg class="ic"><use href="#i-search"></use></svg>
+          <input id="searchInput" type="text" placeholder="搜索页面或操作…" autocomplete="off" spellcheck="false" aria-label="搜索页面或操作" aria-controls="searchResults">
+          <kbd>Ctrl K</kbd>
+        </label>
+        <div class="search-results" id="searchResults" hidden></div>
+      </div>
+      <div class="top-actions">
+        <button class="btn btn-ghost" type="button" data-action="export" aria-label="导出演示摘要" title="导出演示摘要"><svg class="ic"><use href="#i-download"></use></svg><span class="btn-label">导出</span></button>
+        <button class="btn btn-primary" type="button" id="topScanBtn" data-action="open-scan" aria-label="开始扫描"><svg class="ic fill" id="topScanIcon"><use href="#i-play"></use></svg><span class="btn-label" id="topScanLabel">开始扫描</span></button>
+      </div>
+    </header>
+    <main class="content" id="content" tabindex="-1"></main>
+  </div>
+</div>
+
+<div class="scrim" id="scrim" data-action="close-sidebar"></div>
+<div class="modal-root" id="modalRoot" hidden></div>
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+<script>
+/* ============================================================
+   演示数据（全部为虚构内容）
+   ============================================================ */
+const NAV_META = {
+  dashboard: { crumb: '工作台', title: '工作台', sub: '扫描、识别与归档的实时全景。' },
+  queue:     { crumb: '待整理', title: '待整理', sub: '预览即将归档的文件，确认后再执行整理。' },
+  history:   { crumb: '最近完成', title: '最近完成', sub: '最近 7 天已完成归档的媒体文件。' },
+  storages:  { crumb: '存储', title: '存储', sub: '管理本地、WebDAV 与 SMB 存储后端。' },
+  rules:     { crumb: '整理规则', title: '整理规则', sub: '配置归档路径、命名模板和重名策略。' },
+  schedule:  { crumb: '定时任务', title: '定时任务', sub: '按计划自动扫描并归档媒体文件。' },
+  ai:        { crumb: '识别设置', title: '识别设置', sub: '配置识别模型、片名兜底与 TMDB 校验。' },
+  cache:     { crumb: '缓存', title: '缓存', sub: '管理扫描、解析与远程元数据缓存。' },
+  logs:      { crumb: '运行日志', title: '运行日志', sub: '查看整理、缓存与系统事件。' },
+  settings:  { crumb: '设置', title: '设置', sub: '管理账号、密码与运行环境。' }
+};
+
+const ACTIVITIES = [
+  { id: 'a1', type: 'archive', icon: 'check', html: '<b>夜间电影整理</b> 已归档 <b>12 个文件</b> 至「本地媒体」', meta: '5 分钟前 · 静默轨道 等', badge: '已归档', cls: 'green' },
+  { id: 'a2', type: 'parse', icon: 'cpu', html: '<b>MediaSorterV6A</b> 完成 <b>3 个文件</b> 的片名识别', meta: '8 分钟前 · 平均耗时 0.42s', badge: '识别完成', cls: '' },
+  { id: 'a3', type: 'cache', icon: 'database', html: '<b>WebDAV 元数据缓存</b> 命中 <b>38 次</b>', meta: '16 分钟前 · 减少 38 次远程 Stat 请求', badge: '缓存命中', cls: '' },
+  { id: 'a4', type: 'system', icon: 'server', html: '<b>SMB 备份库</b> 连接已恢复', meta: '1 小时前 · smb://nas.local/media', badge: '系统事件', cls: '' },
+  { id: 'a5', type: 'archive', icon: 'check', html: '<b>剧集自动归档</b> 已将 <b>海岸线 S02E03</b> 归档', meta: '2 小时前 · WebDAV 媒体库', badge: '已归档', cls: 'green' }
+];
+
+const QUEUE_ITEMS = [
+  { id: 'q1', title: '静默轨道', type: 'movie', original: 'The.Quiet.Orbit.2024.2160p.HDR.mkv', target: '静默轨道 (2024)/静默轨道 (2024).mkv', storage: '本地媒体', status: 'ready', year: '2024' },
+  { id: 'q2', title: '海岸线', type: 'episode', original: 'Coastline.S02E04.1080p.WEB-DL.mkv', target: '海岸线 (2023)/Season 02/海岸线.S02E04.mkv', storage: 'WebDAV 媒体库', status: 'ready', year: '2023' },
+  { id: 'q3', title: '海岸线', type: 'episode', original: 'Coastline.S02E05.1080p.WEB-DL.mkv', target: '海岸线 (2023)/Season 02/海岸线.S02E05.mkv', storage: 'WebDAV 媒体库', status: 'ready', year: '2023' },
+  { id: 'q4', title: '零点列车', type: 'movie', original: 'Midnight.Express.2022.1080p.BluRay.mkv', target: '零点列车 (2022)/零点列车 (2022).mkv', storage: '本地媒体', status: 'ready', year: '2022' },
+  { id: 'q5', title: '夜间图书馆', type: 'movie', original: 'Night.Library.2021.1080p.mkv', target: '暂不整理', storage: 'SMB 备份库', status: 'missed', year: '2021' },
+  { id: 'q6', title: '静默轨道', type: 'movie', original: 'The.Quiet.Orbit.2024.1080p.mkv', target: '静默轨道 (2024)/静默轨道 (2024) - 1080p.mkv', storage: 'SMB 备份库', status: 'duplicate', year: '2024' }
+];
+
+const RULES = [
+  { id: 'r1', name: '夜间电影整理', type: '电影', desc: '处理电影文件，优先归档 2160p 与 1080p', on: true, source: '全部存储', items: 34, targets: '{{title}} ({{year}})/{{title}} ({{year}}).{{ext}}', templates: [{ label: '电影 · 目录模板', value: '{{title}} ({{year}}){{{tmdb_id}}}' }, { label: '电影 · 文件名模板', value: '{{title}} ({{year}})' }], foot: '最近运行 今天 22:00 · 重名策略 移到重名目录' },
+  { id: 'r2', name: '剧集自动归档', type: '剧集', desc: '按 TMDB 中文名归档，自动创建 Season 目录', on: true, source: 'WebDAV + SMB', items: 56, targets: '{{title}}/Season {{season}}/{{title}}.S{{season}}E{{episode}}.{{ext}}', templates: [{ label: '剧集 · 目录模板', value: '{{title}} ({{year}})/Season {{season}}' }, { label: '剧集 · 文件名模板', value: '{{title}}.S{{season}}E{{episode}}' }], foot: '最近运行 今天 03:00 · 重名策略 移到重名目录' },
+  { id: 'r3', name: '重名文件隔离', type: '重名', desc: '同名文件保留最新版本，其余移动到单独目录', on: true, source: '全部存储', items: 3, targets: '待核对/重名文件/{{name}}.{{ext}}', templates: [{ label: '重名 · 目录模板', value: '待核对/重名文件' }, { label: '重名 · 处理策略', value: 'move · 保留最新版本' }], foot: '最近运行 今天 14:20 · 重名策略 move' },
+  { id: 'r4', name: '4K 原盘归档', type: '电影', desc: '仅处理 2160p 以上、体积大于 8 GB 的电影', on: false, source: '本地媒体', items: 8, targets: '电影/4K/{{title}} ({{year}})/{{title}}.{{ext}}', templates: [{ label: '电影 · 目录模板', value: '电影/4K/{{title}} ({{year}})' }, { label: '电影 · 文件名模板', value: '{{title}}.{{ext}}' }], foot: '最近运行 昨天 21:42 · 重名策略 skip' }
+];
+
+const RULE_PREVIEWS = {
+  r1: [
+    { from: 'The.Quiet.Orbit.2024.2160p.HDR.mkv', to: '静默轨道 (2024)/静默轨道 (2024).mkv' },
+    { from: 'Midnight.Express.2022.1080p.BluRay.mkv', to: '零点列车 (2022)/零点列车 (2022).mkv' },
+    { from: 'Night.Library.2021.1080p.mkv', to: '暂不整理 · TMDB 未命中', miss: true }
+  ],
+  r2: [
+    { from: 'Coastline.S02E04.1080p.WEB-DL.mkv', to: '海岸线 (2023)/Season 02/海岸线.S02E04.mkv' },
+    { from: 'Coastline.S02E05.1080p.WEB-DL.mkv', to: '海岸线 (2023)/Season 02/海岸线.S02E05.mkv' }
+  ],
+  r3: [
+    { from: 'The.Quiet.Orbit.2024.1080p.mkv', to: '待核对/重名文件/The.Quiet.Orbit.2024.1080p.mkv' },
+    { from: 'Coastline.S02E04.1080p.HDTV.mkv', to: '待核对/重名文件/Coastline.S02E04.1080p.HDTV.mkv' }
+  ],
+  r4: [
+    { from: 'The.Quiet.Orbit.2024.2160p.REMUX.mkv', to: '电影/4K/静默轨道 (2024)/静默轨道.2160p.mkv' },
+    { from: 'Fog.Harbor.Letters.2020.2160p.mkv', to: '电影/4K/雾港来信 (2020)/雾港来信.2160p.mkv' }
+  ]
+};
+
+const HISTORY = [
+  { title: '静默轨道', type: 'movie', storage: '本地媒体', engine: 'MediaSorterV6A', size: '18.6 GB', target: '/电影/静默轨道 (2024)/静默轨道 (2024).mkv', time: '今天 14:32' },
+  { title: '海岸线 S02E03', type: 'episode', storage: 'WebDAV 媒体库', engine: 'MediaSorterV6A', size: '2.4 GB', target: '/剧集/海岸线 (2023)/Season 02/海岸线.S02E03.mkv', time: '今天 14:21' },
+  { title: '零点列车', type: 'movie', storage: '本地媒体', engine: 'MediaSorterV6A', size: '8.2 GB', target: '/电影/零点列车 (2022)/零点列车 (2022).mkv', time: '今天 13:58' },
+  { title: '海岸线 S02E02', type: 'episode', storage: 'WebDAV 媒体库', engine: 'MediaSorterV6A', size: '2.3 GB', target: '/剧集/海岸线 (2023)/Season 02/海岸线.S02E02.mkv', time: '今天 12:40' },
+  { title: '雾港来信', type: 'movie', storage: 'SMB 备份库', engine: 'MediaSorterV6A', size: '6.7 GB', target: '/电影/雾港来信 (2020)/雾港来信 (2020).mkv', time: '今天 11:16' },
+  { title: '夜间图书馆', type: 'movie', storage: 'SMB 备份库', engine: '规则解析器', size: '5.1 GB', target: '/电影/夜间图书馆 (2021)/夜间图书馆 (2021).mkv', time: '昨天 23:08' }
+];
+
+const STORAGES = [
+  { id: 's1', name: '本地媒体', kind: 'Local', icon: 'hard-drive', addr: '/media/library', status: '在线', used: '1.2 TB', total: '1.8 TB', pct: 67, note: '2 条规则' },
+  { id: 's2', name: 'WebDAV 媒体库', kind: 'WebDAV', icon: 'cloud', addr: 'https://dav.example.com/dav/', status: '在线', used: '400 GB', total: '500 GB', pct: 80, note: '1 条规则 · 元数据缓存开启' },
+  { id: 's3', name: 'SMB 备份库', kind: 'SMB', icon: 'server', addr: 'smb://nas.local/media', status: '延迟偏高', used: '80 GB', total: '100 GB', pct: 80, note: '最近同步 6 分钟前' }
+];
+
+const SCHEDULES = [
+  { id: 'sc1', name: '夜间电影整理', desc: '绑定规则「夜间电影整理」 · 整理任务', on: true, time: '每天 22:00', cron: '0 22 * * *', next: '今天 22:00', nextSub: '2 小时后', last: '昨天 22:00', lastSub: '整理 12 项' },
+  { id: 'sc2', name: '剧集增量扫描', desc: '绑定规则「剧集自动归档」 · 整理任务', on: true, time: '每天 03:00', cron: '0 3 * * *', next: '明天 03:00', nextSub: '7 小时后', last: '今天 03:00', lastSub: '整理 18 项' },
+  { id: 'sc3', name: '缓存预热', desc: '预扫描 WebDAV 与 SMB 媒体目录 · 预扫描任务', on: false, time: '每周日 04:00', cron: '0 4 * * 0', next: '—', nextSub: '已停用', last: '从未运行', lastSub: '—' }
+];
+
+const LOGS = [
+  { time: '15:32:08', cat: 'archive', level: '已移动', cls: 'green', source: '夜间电影整理', msg: '静默轨道 (2024) → /媒体/电影/静默轨道 (2024)/静默轨道 (2024).mkv' },
+  { time: '15:32:05', cat: 'cache', level: '缓存', cls: '', source: 'AI 解析缓存', msg: '命中缓存：The.Quiet.Orbit.2024.2160p.HDR.mkv → 静默轨道' },
+  { time: '15:28:41', cat: 'system', level: '信息', cls: '', source: '系统', msg: '定时任务「夜间电影整理」开始执行，共发现 24 个待扫描文件' },
+  { time: '15:21:10', cat: 'cache', level: '缓存', cls: '', source: 'WebDAV 元数据', msg: '元数据缓存命中 38 次，减少 38 次远程 Stat 请求' },
+  { time: '14:58:03', cat: 'warn', level: '警告', cls: 'danger', source: 'SMB 备份库', msg: '远程连接延迟 820 ms，已切换为只读元数据缓存降级' },
+  { time: '14:54:27', cat: 'archive', level: '已归档', cls: 'green', source: '剧集自动归档', msg: '海岸线 S02E03 → /剧集/海岸线 (2023)/Season 02/海岸线.S02E03.mkv' },
+  { time: '14:40:12', cat: 'system', level: '信息', cls: '', source: '系统', msg: 'MediaSorterV6A int8 模型加载完成，ONNX Runtime CPU 推理就绪' },
+  { time: '14:32:55', cat: 'cache', level: '缓存', cls: '', source: '文件扫描缓存', msg: '跳过未变化文件 156 个，重新检查新增与变更文件 12 个' }
+];
+
+const CACHE_ENTRIES = [
+  { title: '静默轨道', source: 'AI 解析', file: 'The.Quiet.Orbit.2024.2160p.HDR.mkv', time: '今天 14:28' },
+  { title: '海岸线 · S02E04', source: 'AI 解析', file: 'Coastline.S02E04.1080p.WEB-DL.mkv', time: '今天 14:26' },
+  { title: '零点列车', source: '文件扫描', file: 'Midnight.Express.2022.1080p.BluRay.mkv', time: '今天 14:12' },
+  { title: '本地媒体 / 电影', source: '元数据', file: '本地目录 · 1,284 条文件索引', time: '今天 14:05' },
+  { title: '静默轨道', source: 'AI 解析', file: 'The.Quiet.Orbit.2024.1080p.mkv', time: '今天 13:51' }
+];
+
+const TMDB_ENTRIES = [
+  { name: '静默轨道', year: '2024', id: '10428', type: '电影', time: '今天 14:28' },
+  { name: '海岸线', year: '2023', id: '20817', type: '剧集', time: '今天 14:26' },
+  { name: '零点列车', year: '2022', id: '31902', type: '电影', time: '今天 14:10' },
+  { name: '雾港来信', year: '2020', id: '27451', type: '电影', time: '今天 11:16' },
+  { name: '夜间图书馆', year: '2021', id: '38205', type: '电影', time: '昨天 23:08' }
+];
+
+const SEARCH_INDEX = [
+  { label: '工作台', hint: '总览与最近活动', icon: 'grid', nav: 'dashboard' },
+  { label: '待整理', hint: '12 项预览与执行计划', icon: 'inbox', nav: 'queue' },
+  { label: '最近完成', hint: '最近 7 天已归档媒体', icon: 'check-circle', nav: 'history' },
+  { label: '存储', hint: '本地、WebDAV 与 SMB', icon: 'database', nav: 'storages' },
+  { label: '整理规则', hint: '4 条规则 · 归档模板', icon: 'sliders', nav: 'rules' },
+  { label: '定时任务', hint: '3 个自动任务', icon: 'calendar', nav: 'schedule' },
+  { label: '识别设置', hint: '模型、片名兜底与 TMDB', icon: 'cpu', nav: 'ai' },
+  { label: '缓存', hint: '设置、缓存内容与 TMDB 缓存', icon: 'layers', nav: 'cache' },
+  { label: '运行日志', hint: '整理、缓存与系统事件', icon: 'file-text', nav: 'logs' },
+  { label: '设置', hint: '账号密码与运行环境', icon: 'settings', nav: 'settings' },
+  { label: '开始扫描', hint: '打开扫描确认弹窗', icon: 'play', action: 'open-scan' },
+  { label: '静默轨道', hint: '待整理 · The.Quiet.Orbit.2024.2160p.HDR.mkv', icon: 'film', nav: 'queue' }
+];
+
+const state = {
+  view: 'dashboard',
+  activityFilter: 'all',
+  logFilter: 'all',
+  excluded: new Set(),
+  titles: {},
+  fixed: new Set(),
+  ai: { model: 'int8', fallback: true, levels: '3', tmdb: true, replace: true, lang: 'zh-CN' },
+  cacheTab: 'settings',
+  cache: { system: true, scan: true, parse: true, meta: true, tmdb: true }
+};
+let scanMode = 'full';
+let modalSeq = 0;
+let lastFocus = null;
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ic = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+const content = $('#content');
+const modalRoot = $('#modalRoot');
+const sidebar = $('#sidebar');
+const scrim = $('#scrim');
+const searchInput = $('#searchInput');
+const searchResults = $('#searchResults');
+const crumbCurrent = $('#crumbCurrent');
+const toastStack = $('#toastStack');
+
+const pendingCount = () => 12 - state.excluded.size;
+const storageIcon = name => name === '本地媒体' ? 'hard-drive' : name === 'WebDAV 媒体库' ? 'cloud' : 'server';
+
+function toast(message, iconName = 'check') {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `${ic(iconName)}<span>${message}</span>`;
+  toastStack.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => { el.classList.remove('show'); el.classList.add('out'); setTimeout(() => el.remove(), 210); }, 2500);
+}
+
+/* ============================================================
+   页面头 + 分发
+   ============================================================ */
+function headFor(view) {
+  const m = NAV_META[view];
+  let right = '';
+  if (view === 'dashboard') right = `<span class="live-line"><span class="dot green"></span>实时 · 更新于 1 分钟前</span>`;
+  else if (view === 'queue') right = `<button class="btn btn-outline btn-sm" type="button" data-action="open-scan" data-mode="preview">${ic('eye')} 仅预览</button><button class="btn btn-primary btn-sm" type="button" data-action="open-scan" data-mode="queue">${ic('check')} 确认整理</button>`;
+  else if (view === 'history') right = `<span class="page-note">最近 7 天</span>`;
+  else if (view === 'storages') right = `<button class="btn btn-outline btn-sm" type="button" data-action="demo-add" data-label="添加存储">${ic('plus')} 添加存储</button>`;
+  else if (view === 'rules') right = `<button class="btn btn-outline btn-sm" type="button" data-action="demo-add" data-label="新建规则">${ic('plus')} 新建规则</button>`;
+  else if (view === 'schedule') right = `<button class="btn btn-outline btn-sm" type="button" data-action="demo-add" data-label="新建任务">${ic('plus')} 新建任务</button>`;
+  else if (view === 'cache') right = `<button class="btn btn-ghost btn-sm" type="button" data-action="clear-cache">${ic('trash')} 清理</button><button class="btn btn-outline btn-sm" type="button" data-action="rebuild-cache">${ic('refresh')} 重建缓存</button>`;
+  else if (view === 'logs') right = `<button class="btn btn-outline btn-sm" type="button" data-action="export-logs">${ic('download')} 导出日志</button>`;
+  return `<div class="page-head"><div><h1>${m.title}</h1><p class="page-sub">${m.sub}</p></div>${right ? `<div class="page-meta">${right}</div>` : ''}</div>`;
+}
+
+function renderContent() {
+  let body = '';
+  if (state.view === 'dashboard') body = dashboardBody();
+  else if (state.view === 'queue') body = queueBody();
+  else if (state.view === 'history') body = historyBody();
+  else if (state.view === 'storages') body = storagesBody();
+  else if (state.view === 'rules') body = rulesBody();
+  else if (state.view === 'schedule') body = scheduleBody();
+  else if (state.view === 'ai') body = aiBody();
+  else if (state.view === 'cache') body = cacheBody();
+  else if (state.view === 'logs') body = logsBody();
+  else if (state.view === 'settings') body = settingsBody();
+  content.innerHTML = `<div class="content-inner">${headFor(state.view)}${body}</div>`;
+  $$('[data-count="queue"]').forEach(el => { el.textContent = pendingCount(); });
+}
+
+function refreshContent() {
+  const top = content.scrollTop;
+  renderContent();
+  content.scrollTop = top;
+}
+
+function setView(view) {
+  if (!NAV_META[view]) return;
+  state.view = view;
+  $$('.nav-link[data-nav]').forEach(el => {
+    const active = el.dataset.nav === view;
+    el.classList.toggle('active', active);
+    if (active) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  });
+  crumbCurrent.textContent = NAV_META[view].crumb;
+  renderContent();
+  content.scrollTop = 0;
+  closeSidebar();
+  try { history.replaceState(null, '', '#' + view); } catch (err) { /* file:// 下忽略 */ }
+  document.title = `${NAV_META[view].crumb} · MediaSorter 重设计样品`;
+}
+
+function openSidebar() { sidebar.classList.add('open'); scrim.classList.add('show'); }
+function closeSidebar() { sidebar.classList.remove('open'); scrim.classList.remove('show'); }
+
+/* ============================================================
+   工作台：状态 + 三项数字 + 最近活动
+   ============================================================ */
+function dashboardBody() {
+  const filters = [['all', '全部'], ['archive', '归档'], ['cache', '缓存'], ['parse', '识别'], ['system', '系统']];
+  const acts = ACTIVITIES.filter(a => state.activityFilter === 'all' || a.type === state.activityFilter);
+  const rows = acts.length ? acts.map(a => `
+    <div class="act-row">
+      <span class="act-ic">${ic(a.icon)}</span>
+      <div><div class="act-text">${a.html}</div><div class="act-meta">${a.meta}</div></div>
+      <span class="badge ${a.cls}">${a.badge}</span>
+    </div>`).join('') : `<div class="empty">这个筛选条件下暂时没有事件</div>`;
+  return `
+    <div class="status-line"><span class="dot green"></span><span>引擎就绪</span><span class="sep">·</span><span>MediaSorterV6A int8</span><span class="sep">·</span><span>3 个存储在线</span><span class="sep">·</span><span>下次自动整理 今天 22:00</span></div>
+    <section class="panel metrics" aria-label="本周概览">
+      <div class="metric"><div class="metric-label">本周已整理</div><div class="metric-value">156</div><div class="metric-foot"><span class="up">↑ 23</span> 较上周</div></div>
+      <div class="metric"><div class="metric-label">待整理</div><div class="metric-value">${pendingCount()}</div><div class="metric-foot">1 项 TMDB 未命中</div></div>
+      <div class="metric"><div class="metric-label">缓存命中率</div><div class="metric-value">92%</div><div class="metric-foot"><span class="up">↑ 4.2%</span> 较上周</div></div>
+    </section>
+    <section class="panel" aria-label="最近活动">
+      <div class="panel-head">
+        <div><div class="panel-title">最近活动</div><div class="panel-sub">整理、识别与缓存的最新动态</div></div>
+        <div class="panel-tools">
+          <div class="text-tabs" role="tablist" aria-label="活动筛选">
+            ${filters.map(([key, label]) => `<button class="text-tab ${state.activityFilter === key ? 'active' : ''}" type="button" role="tab" aria-selected="${state.activityFilter === key}" data-action="filter-act" data-filter="${key}">${label}</button>`).join('')}
+          </div>
+          <button class="text-btn" type="button" data-nav="history">查看全部 ${ic('arrow-right')}</button>
+        </div>
+      </div>
+      <div>${rows}</div>
+    </section>
+    <p class="demo-note">以上为 HTML 视觉样品的虚构演示数据，不代表真实整理结果。</p>`;
+}
+
+/* ============================================================
+   待整理
+   ============================================================ */
+function queueViewItems() {
+  return QUEUE_ITEMS.map(raw => {
+    const title = state.titles[raw.id] || raw.title;
+    const fixed = state.fixed.has(raw.id);
+    const missed = raw.status === 'missed' && !fixed;
+    let target = raw.target;
+    if (missed) target = '暂不整理';
+    else if (raw.status === 'missed' && fixed) target = `${title} (${raw.year})/${title} (${raw.year}).mkv`;
+    else if (title !== raw.title) target = raw.target.split(raw.title).join(title);
+    return { ...raw, title, target, missed, excluded: state.excluded.has(raw.id) };
+  });
+}
+
+function queueBody() {
+  const items = queueViewItems();
+  const groups = [];
+  items.forEach(it => {
+    let g = groups.find(x => x.title === it.title && x.type === it.type);
+    if (!g) { g = { title: it.title, type: it.type, items: [] }; groups.push(g); }
+    g.items.push(it);
+  });
+  const missedCount = items.filter(i => i.missed && !i.excluded).length;
+  const groupHtml = groups.map(g => {
+    const first = g.items[0];
+    const activeCount = g.items.filter(i => !i.excluded).length;
+    const rows = g.items.map(it => {
+      const note = it.excluded ? `<span class="row-note">已排除</span>` : it.status === 'duplicate' ? `<span class="row-note">重名</span>` : '';
+      const toggle = it.excluded
+        ? `<button class="icon-btn sm" type="button" data-action="restore" data-item="${it.id}" title="恢复到本次计划" aria-label="恢复 ${esc(it.original)}">${ic('rotate')}</button>`
+        : `<button class="icon-btn sm" type="button" data-action="exclude" data-item="${it.id}" title="从本次计划排除，源文件保留" aria-label="排除 ${esc(it.original)}">${ic('x')}</button>`;
+      return `<div class="q-row ${it.excluded ? 'excluded' : ''} ${it.missed ? 'missed' : ''}">
+        <div class="q-main">
+          <div class="q-file" title="${esc(it.original)}">${esc(it.original)}</div>
+          <div class="q-sub"><span class="q-storage">${it.storage}</span>${ic('arrow-right', 'xs')}<span class="q-target" title="${esc(it.target)}">${esc(it.target)}</span></div>
+        </div>
+        ${note}
+        <div class="q-actions">
+          <button class="icon-btn sm" type="button" data-action="edit-title" data-item="${it.id}" title="修改片名" aria-label="修改 ${esc(it.original)} 的片名">${ic('edit')}</button>
+          ${toggle}
+        </div>
+      </div>`;
+    }).join('');
+    const headAction = first.missed
+      ? `<button class="btn btn-outline btn-sm" type="button" data-action="edit-title" data-item="${first.id}">${ic('rotate')} 重试</button>`
+      : `<button class="text-btn" type="button" data-action="edit-title" data-item="${first.id}">${ic('edit')} 改片名</button>`;
+    return `<article class="panel group">
+      <div class="group-head">
+        <span class="group-name">${esc(g.title)}</span>
+        <span class="badge">${first.type === 'movie' ? '电影' : '剧集'}</span>
+        ${first.missed ? '<span class="badge danger">TMDB 未命中</span>' : ''}
+        <span class="group-count">${activeCount}/${g.items.length} 项</span>
+        ${headAction}
+      </div>
+      <div>${rows}</div>
+    </article>`;
+  }).join('');
+  return `
+    <div class="inline-summary">
+      <span>共 <b>${pendingCount()}</b> 项待整理</span><span class="sep">·</span><span>${missedCount} 项 TMDB 未命中</span>
+      ${state.excluded.size ? `<span class="sep">·</span><span>已排除 <b>${state.excluded.size}</b> 项</span><button class="text-btn" type="button" data-action="restore-all">${ic('rotate')} 恢复全部</button>` : ''}
+    </div>
+    ${groupHtml}
+    <p class="demo-note">已显示 6 / 12 项（演示数据）· 排除仅影响本次计划，源文件保留。</p>`;
+}
+
+/* ============================================================
+   最近完成
+   ============================================================ */
+function historyBody() {
+  const rows = HISTORY.map(h => `
+    <div class="history-row">
+      <div><div class="h-title">${h.title}<span class="badge">${h.type === 'movie' ? '电影' : '剧集'}</span></div><div class="h-meta">${h.storage} · ${h.engine} · ${h.size}</div></div>
+      <div class="h-path" title="${esc(h.target)}">${esc(h.target)}</div>
+      <div class="h-time">${h.time}</div>
+    </div>`).join('');
+  return `<section class="panel" aria-label="最近完成的整理">${rows}</section><p class="demo-note">展示最近 6 条已归档记录（虚构演示数据）。</p>`;
+}
+
+/* ============================================================
+   存储
+   ============================================================ */
+function storagesBody() {
+  const rows = STORAGES.map(s => `
+    <div class="list-row storage-row">
+      <div>
+        <div class="storage-name">${ic(s.icon)}${s.name}<span class="badge">${s.kind}</span><span class="badge ${s.status === '在线' ? 'green' : ''}">${s.status}</span></div>
+        <div class="storage-addr" title="${esc(s.addr)}">${esc(s.addr)}</div>
+      </div>
+      <div class="storage-usage">
+        <div class="usage-bar" role="img" aria-label="已使用 ${s.pct}%"><i style="width:${s.pct}%"></i></div>
+        <div class="usage-text"><span>${s.used} / ${s.total}</span><span>${s.pct}%</span></div>
+      </div>
+      <div class="storage-actions">
+        <button class="text-btn" type="button" data-action="test-storage" data-name="${esc(s.name)}">测试</button>
+        <button class="text-btn" type="button" data-action="edit-storage" data-id="${s.id}">编辑</button>
+      </div>
+    </div>`).join('');
+  return `<section class="panel" aria-label="存储后端">${rows}</section>
+    <p class="demo-note">示例地址 dav.example.com / nas.local；合计 2.4 TB，已使用约 70%。测试连接与编辑为演示反馈。</p>`;
+}
+
+/* ============================================================
+   整理规则
+   ============================================================ */
+function rulesBody() {
+  const rows = RULES.map(r => `
+    <article class="rule-row">
+      <div class="rule-top">
+        <div>
+          <div class="rule-title">${r.name}<span class="badge">${r.type}</span></div>
+          <div class="rule-desc">${r.desc}</div>
+        </div>
+        <div class="rule-side">
+          <span>${r.on ? '已启用' : '已停用'}</span>
+          <label class="switch" aria-label="${r.name}启用开关"><input type="checkbox" data-change="toggle-rule" data-id="${r.id}" ${r.on ? 'checked' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></label>
+        </div>
+      </div>
+      <div class="rule-tpl" title="${esc(r.targets)}">${esc(r.targets)}</div>
+      <div class="rule-bottom">
+        <span class="rule-meta">${r.source} · 近 7 天整理 ${r.items} 项</span>
+        <span class="rule-meta">·</span>
+        <span class="rule-meta">${r.foot}</span>
+        <span class="spacer"></span>
+        <button class="text-btn" type="button" data-action="preview-rule" data-id="${r.id}">${ic('eye')} 预览</button>
+        <button class="text-btn" type="button" data-action="edit-rule" data-id="${r.id}">编辑</button>
+      </div>
+    </article>`).join('');
+  return `<section class="panel" aria-label="整理规则">${rows}</section>
+    <p class="demo-note">点击「预览」查看整理计划弹窗样式；模板变量、重名策略和真实执行流程保持现有设计。</p>`;
+}
+
+/* ============================================================
+   定时任务
+   ============================================================ */
+function scheduleBody() {
+  const rows = SCHEDULES.map(s => `
+    <div class="sched-row ${s.on ? '' : 'off'}">
+      <label class="switch" aria-label="${s.name}启用开关"><input type="checkbox" data-change="toggle-schedule" data-id="${s.id}" ${s.on ? 'checked' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></label>
+      <div class="sched-main">
+        <div class="sched-name">${s.name}<span class="badge">${s.on ? '已启用' : '已停用'}</span></div>
+        <div class="sched-desc">${s.desc}</div>
+        <div class="sched-meta">
+          <span>${s.time}</span><code>${s.cron}</code>
+          <span>下次 ${s.on ? s.next : '—'}${s.on ? `（${s.nextSub}）` : ''}</span>
+          <span>上次 ${s.last}${s.lastSub !== '—' ? `（${s.lastSub}）` : ''}</span>
+        </div>
+      </div>
+      <div class="sched-actions">
+        <button class="icon-btn sm" type="button" data-action="run-schedule" data-id="${s.id}" title="立即运行（演示）" aria-label="立即运行 ${s.name}">${ic('play', 'fill')}</button>
+        <button class="icon-btn sm" type="button" data-action="edit-schedule" data-id="${s.id}" title="编辑任务" aria-label="编辑 ${s.name}">${ic('edit')}</button>
+      </div>
+    </div>`).join('');
+  return `<section class="panel" aria-label="定时任务">${rows}</section>
+    <p class="demo-note">开关与立即运行为演示交互，不会创建真实计划或启动扫描。</p>`;
+}
+
+/* ============================================================
+   识别设置
+   ============================================================ */
+function aiBody() {
+  const ai = state.ai;
+  const levels = [1, 2, 3].map(n => `<button class="seg-btn ${String(ai.levels) === String(n) ? 'active' : ''}" type="button" data-action="set-level" data-level="${n}">${n} 层</button>`).join('');
+  const langs = [['zh-CN', '简体'], ['zh-TW', '繁体'], ['en-US', '英文']].map(([key, label]) => `<button class="seg-btn ${ai.lang === key ? 'active' : ''}" type="button" data-action="set-lang" data-lang="${key}">${label}</button>`).join('');
+  return `
+    <section class="panel settings-panel">
+      <div class="section-top"><div><h2>识别模型</h2><p>模型按文件夹管理；选择后保存并重启生效，当前使用本地 CPU 推理。</p></div></div>
+      <div class="radio-list">
+        <button class="radio-option ${ai.model === 'int8' ? 'selected' : ''}" type="button" data-action="select-model" data-model="int8"><span class="radio"></span><span class="radio-copy"><span class="radio-title">MediaSorterV6A ${ai.model === 'int8' ? '<span class="badge green">当前使用</span>' : ''}</span><span class="radio-sub">model.int8.onnx · 4.8 MB · 速度优先</span></span></button>
+        <button class="radio-option ${ai.model === 'fp32' ? 'selected' : ''}" type="button" data-action="select-model" data-model="fp32"><span class="radio"></span><span class="radio-copy"><span class="radio-title">MediaSorterV6A ${ai.model === 'fp32' ? '<span class="badge green">当前使用</span>' : ''}</span><span class="radio-sub">model.onnx · 18.3 MB · 精度优先</span></span></button>
+      </div>
+      <div class="form-actions"><span class="form-hint">当前选择 MediaSorterV6A（${ai.model === 'int8' ? 'int8' : 'fp32'}），识别引擎为 ONNX CPU。</span><button class="btn btn-primary btn-sm" type="button" data-action="save-ai">${ic('check')} 保存模型配置</button></div>
+    </section>
+
+    <section class="panel settings-panel">
+      <div class="section-top"><div><h2>片名兜底与 TMDB 校验</h2><p>文件名没有片名时读取目录名；TMDB 命中后才继续整理，并可替换为中文名。</p></div></div>
+      <div class="setting-row"><div class="setting-copy"><b>启用目录名补片名</b><small>自动跳过 Season、Movies 等通用目录名，最多向上读取 3 层</small></div><label class="switch" aria-label="启用目录名补片名"><input type="checkbox" data-change="fallback" ${ai.fallback ? 'checked' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></label></div>
+      <div class="field-row"><span class="field-label">最多向上读取层数</span><div class="field-control"><div class="seg" style="${ai.fallback ? '' : 'opacity:.45;pointer-events:none'}">${levels}</div></div></div>
+      <div class="setting-row"><div class="setting-copy"><b>启用 TMDB 片名校验</b><small>命中才继续整理并写入 {{tmdb_id}}；未命中则跳过该文件</small></div><label class="switch" aria-label="启用 TMDB 片名校验"><input type="checkbox" data-change="tmdb" ${ai.tmdb ? 'checked' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></label></div>
+      <div class="setting-row"><div class="setting-copy"><b>启用中文名替换</b><small>命中后用中文译名替换识别片名；关闭则保留原片名，仍记录 TMDB ID</small></div><label class="switch" aria-label="启用中文名替换"><input type="checkbox" data-change="replace" ${ai.replace ? 'checked' : ''} ${ai.tmdb ? '' : 'disabled'}><span class="switch-track"><span class="switch-thumb"></span></span></label></div>
+      <div class="field-row" style="${ai.tmdb ? '' : 'opacity:.5;pointer-events:none'}"><span class="field-label">TMDB API Key / Read Access Token</span><div class="field-control stretch"><div style="display:flex;gap:6px;width:100%"><input class="input" type="password" value="" placeholder="已保存 · 演示样品不读取真实密钥" autocomplete="off" aria-label="TMDB API Key"><button class="btn btn-outline btn-sm" type="button" data-action="toggle-key">显示</button></div></div></div>
+      <div class="field-row" style="${ai.tmdb ? '' : 'opacity:.5;pointer-events:none'}"><span class="field-label">中文标题语言</span><div class="field-control"><div class="seg">${langs}</div></div></div>
+      <div class="form-actions"><span class="form-hint">API Key 仅保存在本地配置文件中；此样品不会发起任何 TMDB 请求。</span><button class="btn btn-primary btn-sm" type="button" data-action="save-ai">${ic('check')} 保存识别设置</button></div>
+    </section>
+
+    <section class="panel settings-panel">
+      <div class="section-top"><div><h2>片名试搜</h2><p>输入片名或原始文件名，预览 TMDB 命中结果与最终归档名称。</p></div></div>
+      <div class="try-row">
+        <input class="input" id="tryInput" type="text" value="The Quiet Orbit" placeholder="例如：The Quiet Orbit" aria-label="测试片名">
+        <div class="seg"><button class="seg-btn active" type="button">自动</button><button class="seg-btn" type="button" data-action="try-type" data-type="movie">电影</button><button class="seg-btn" type="button" data-action="try-type" data-type="episode">剧集</button></div>
+        <button class="btn btn-primary btn-sm" type="button" data-action="test-title">${ic('search')} 搜索预览</button>
+      </div>
+      <div class="result-line ok" id="tryResult">${ic('check-circle')}<span><b>The Quiet Orbit → 静默轨道（电影 · 2024）</b> · 演示命中结果，不请求 TMDB</span></div>
+    </section>`;
+}
+
+/* ============================================================
+   缓存
+   ============================================================ */
+function cacheBody() {
+  const tab = state.cacheTab;
+  const tabs = [['settings', '设置'], ['content', '缓存内容'], ['tmdb', 'TMDB 缓存']].map(([key, label]) => `<button class="sub-tab ${tab === key ? 'active' : ''}" type="button" role="tab" aria-selected="${tab === key}" data-action="cache-tab" data-tab="${key}">${label}</button>`).join('');
+  let body = '';
+  if (tab === 'settings') {
+    const row = (key, title, desc, extra = '') => `<div class="cache-setting"><div class="cache-setting-copy"><h3>${title}</h3><p>${desc}</p>${extra ? `<small>${extra}</small>` : ''}</div><label class="switch" aria-label="${title}开关"><input type="checkbox" data-change="cache-${key}" ${state.cache[key] ? 'checked' : ''}><span class="switch-track"><span class="switch-thumb"></span></span></label></div>`;
+    body = `<section class="panel settings-panel">
+      ${row('system', '缓存系统', '文件扫描、AI 解析、TMDB 与远程元数据共用 SQLite 数据库，重启后仍可复用；关闭后自动回退原有完整流程。')}
+      ${row('scan', '文件扫描缓存', '记录文件指纹与扫描批次，跳过未变化且上次已完成整理的文件。', '增量扫描开启 · 缺失记录保留 30 天')}
+      ${row('parse', 'AI 解析缓存', '复用规则解析与 ONNX 推理结果；缓存键包含解析器版本、模型指纹、文件名与目录上下文。', '最多 100,000 条 · 保存 30 天')}
+      ${row('meta', 'WebDAV / SMB 元数据缓存', '持久化远程文件属性，减少重复 Stat / List 请求；远端短暂不可用时只读降级。', '有效期 60 分钟 · 断线只读降级')}
+      ${row('tmdb', 'TMDB 查询缓存', '按查询片名、媒体类型、年份与语言复用成功的查询结果；未找到与查询失败不缓存。')}
+      <div class="form-actions"><span class="form-hint">保存后立即生效；清理或重建缓存不会删除媒体文件。</span><button class="btn btn-primary btn-sm" type="button" data-action="save-cache">${ic('check')} 保存缓存设置</button></div>
+    </section>`;
+  } else if (tab === 'content') {
+    const rows = CACHE_ENTRIES.map(c => `<tr><td><b>${c.title}</b></td><td><span class="badge">${c.source}</span></td><td class="mono">${esc(c.file)}</td><td class="nowrap">${c.time}</td></tr>`).join('');
+    body = `<section class="panel table-panel"><div class="table-scroll"><table class="data-table"><thead><tr><th>影视名称</th><th>来源</th><th>文件</th><th>更新时间</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-foot"><span>显示 5 条 · 共 128 条缓存记录（演示）</span><span>清理过期记录入口在正式版接入</span></div></section>`;
+  } else {
+    const rows = TMDB_ENTRIES.map(c => `<tr><td><b>${c.name}</b></td><td>${c.year}</td><td class="mono">#${c.id}</td><td><span class="badge">${c.type}</span></td><td class="nowrap">${c.time}</td></tr>`).join('');
+    body = `<section class="panel table-panel"><div class="table-scroll"><table class="data-table"><thead><tr><th>名称</th><th>年份</th><th>TMDB ID</th><th>类型</th><th>缓存时间</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-foot"><span>显示 5 条 · 共 216 条 TMDB 命中缓存（演示）</span><span>仅缓存成功命中的条目</span></div></section>`;
+  }
+  return `
+    <div class="sub-tabs" role="tablist" aria-label="缓存分区">${tabs}</div>
+    <div class="inline-summary"><span>综合命中率 <b>92.4%</b></span><span class="sep">·</span><span>数据库容量 <b>18.4 MB</b></span><span class="sep">·</span><span>累计扫描 <b>48</b> 批次</span></div>
+    ${body}
+    <p class="demo-note">命中率、容量与条目均为虚构演示数据。</p>`;
+}
+
+/* ============================================================
+   运行日志
+   ============================================================ */
+function logsBody() {
+  const filters = [['all', '全部'], ['archive', '整理'], ['cache', '缓存'], ['system', '系统'], ['warn', '警告']];
+  const list = state.logFilter === 'all' ? LOGS : LOGS.filter(l => l.cat === state.logFilter);
+  const rows = list.length ? list.map(l => `<div class="log-row"><span class="log-time">${l.time}</span><span class="badge ${l.cls}">${l.level}</span><span class="log-source" title="${l.source}">${l.source}</span><span class="log-msg">${l.msg}</span></div>`).join('') : `<div class="empty">当前筛选条件下没有日志</div>`;
+  return `
+    <section class="panel" aria-label="运行日志">
+      <div class="log-toolbar">
+        <div class="text-tabs" role="tablist" aria-label="日志筛选">${filters.map(([key, label]) => `<button class="text-tab ${state.logFilter === key ? 'active' : ''}" type="button" role="tab" aria-selected="${state.logFilter === key}" data-action="filter-log" data-filter="${key}">${label}</button>`).join('')}</div>
+        <span class="meta">${ic('clock')} 显示最近 ${list.length} 条 · 演示数据</span>
+      </div>
+      <div>${rows}</div>
+    </section>
+    <p class="demo-note">正式版最多保留最近 500 条日志，超出后自动删除最旧记录。</p>`;
+}
+
+/* ============================================================
+   设置
+   ============================================================ */
+function settingsBody() {
+  return `
+    <section class="panel settings-panel">
+      <div class="section-top"><div><h2>登录账号</h2><p>修改访问本控制台的账号与密码，保存后立即生效。</p></div><span class="badge green">当前账号：admin</span></div>
+      <div class="form-grid" id="accountForm">
+        <label class="field"><span>当前密码</span><input type="password" placeholder="修改前需要验证当前密码" autocomplete="current-password"></label>
+        <label class="field"><span>新账号</span><input type="text" placeholder="admin（保持不变）" autocomplete="off"></label>
+        <label class="field"><span>新密码</span><input type="password" placeholder="至少 6 个字符" autocomplete="new-password"></label>
+        <label class="field"><span>确认新密码</span><input type="password" placeholder="再次输入新密码" autocomplete="new-password"></label>
+      </div>
+      <p class="note-text">密码以 bcrypt 哈希保存在配置文件中；修改后其他设备会被退出，需要用新密码重新登录。此样品不会提交或保存任何输入。</p>
+      <div class="form-actions"><button class="btn btn-ghost btn-sm btn-danger" type="button" data-action="logout">${ic('logout')} 退出当前设备</button><button class="btn btn-primary btn-sm" type="button" data-action="save-account">${ic('check')} 保存登录设置</button></div>
+    </section>
+    <section class="panel settings-panel">
+      <div class="section-top"><div><h2>运行环境</h2><p>当前服务实例与界面信息。</p></div></div>
+      <div class="info-grid">
+        <div class="info-cell"><span>版本</span><b>v1.0.0</b></div>
+        <div class="info-cell"><span>运行方式</span><b>Docker · 本地</b></div>
+        <div class="info-cell"><span>时区</span><b>Asia/Shanghai</b></div>
+        <div class="info-cell"><span>界面主题</span><b>浅色</b></div>
+      </div>
+      <p class="note-text">这是单文件静态样品；正式接入时继续使用现有登录鉴权、后端 API 与配置存储，不改变服务端行为。</p>
+    </section>`;
+}
+
+/* ============================================================
+   弹窗
+   ============================================================ */
+function openModal({ title, sub = '', body = '', footer = '' }) {
+  modalSeq++;
+  lastFocus = document.activeElement;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-modal-backdrop></div>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head"><div><h2 id="modalTitle">${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div><button class="icon-btn modal-close" type="button" data-action="close-modal" aria-label="关闭弹窗">${ic('x')}</button></div>
+      <div class="modal-body">${body}</div>
+      ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
+    </div>`;
+  modalRoot.hidden = false;
+  requestAnimationFrame(() => {
+    modalRoot.classList.add('open');
+    const target = modalRoot.querySelector('[autofocus]') || modalRoot.querySelector('input:not([type="hidden"])') || modalRoot.querySelector('.modal-foot .btn-primary') || modalRoot.querySelector('.modal-close');
+    if (target) setTimeout(() => { try { target.focus({ preventScroll: true }); } catch (err) { target.focus(); } }, 60);
+  });
+}
+
+function closeModal() {
+  if (modalRoot.hidden) return;
+  const seq = ++modalSeq;
+  modalRoot.classList.remove('open');
+  setTimeout(() => {
+    if (seq !== modalSeq) return;
+    modalRoot.hidden = true;
+    modalRoot.innerHTML = '';
+    if (lastFocus && typeof lastFocus.focus === 'function') { try { lastFocus.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }, 170);
+}
+
+function openScanModal(mode = 'full') {
+  scanMode = mode === 'preview' ? 'preview' : 'full';
+  const preview = scanMode === 'preview';
+  openModal({
+    title: preview ? '仅预览整理计划' : mode === 'queue' ? '确认整理待处理文件' : '开始扫描与整理',
+    sub: '选择规则与运行模式。样品只演示确认流程，不会访问或修改任何真实文件。',
+    body: `
+      <div class="scan-line"><span class="scan-label">使用规则</span><span class="scan-value">夜间电影整理 + 剧集自动归档</span><small>4 条启用规则 · 12 项待整理</small></div>
+      <div class="scan-line"><span class="scan-label">扫描范围</span><span class="scan-value">全部存储</span><small>本地媒体 · WebDAV 媒体库 · SMB 备份库</small></div>
+      <div class="field-row"><span class="field-label">运行模式</span><div class="field-control"><div class="seg" id="scanModeSeg" style="width:100%"><button class="seg-btn ${preview ? '' : 'active'}" type="button" data-action="scan-mode" data-mode="full">正式整理</button><button class="seg-btn ${preview ? 'active' : ''}" type="button" data-action="scan-mode" data-mode="preview">仅预览</button></div></div></div>
+      <p class="modal-note">这是静态 HTML 样品。点击下方按钮只会模拟扫描进度，不会写入配置、连接存储或移动文件。</p>`,
+    footer: `<button class="btn btn-outline" type="button" data-action="close-modal">取消</button><button class="btn btn-primary" type="button" data-action="confirm-scan">${ic('play', 'fill')} <span id="scanConfirmLabel">${preview ? '生成预览' : '开始扫描'}</span></button>`
+  });
+}
+
+function setScanMode(mode) {
+  scanMode = mode === 'preview' ? 'preview' : 'full';
+  $$('#scanModeSeg .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === scanMode));
+  const label = $('#scanConfirmLabel');
+  if (label) label.textContent = scanMode === 'preview' ? '生成预览' : '开始扫描';
+}
+
+function updateScanButton() {
+  const btn = $('#topScanBtn');
+  const icon = $('#topScanIcon');
+  const label = $('#topScanLabel');
+  if (!btn || !icon || !label) return;
+  const running = btn.classList.contains('is-busy');
+  label.textContent = running ? '扫描中…' : '开始扫描';
+  btn.setAttribute('aria-label', running ? '扫描中' : '开始扫描');
+  const use = icon.querySelector('use');
+  if (use) use.setAttribute('href', running ? '#i-refresh' : '#i-play');
+  icon.classList.toggle('fill', !running);
+  icon.classList.toggle('spin', running);
+}
+
+function startDemoScan() {
+  const btn = $('#topScanBtn');
+  if (!btn || btn.classList.contains('is-busy')) return;
+  const preview = scanMode === 'preview';
+  closeModal();
+  btn.classList.add('is-busy');
+  updateScanButton();
+  toast(preview ? '演示：正在生成预览…' : '演示：扫描已开始…', 'refresh');
+  setTimeout(() => {
+    btn.classList.remove('is-busy');
+    updateScanButton();
+    toast(preview ? '演示完成：预览已生成，未移动任何文件' : '演示完成：已模拟整理 12 个文件，未改动真实数据', 'check-circle');
+  }, 1800);
+}
+
+function openRuleModal(id) {
+  const r = RULES.find(x => x.id === id);
+  if (!r) return;
+  const rows = (RULE_PREVIEWS[id] || []).map(p => `<div class="preview-row"><span class="pv-from" title="${esc(p.from)}">${esc(p.from)}</span><span class="pv-arrow">${ic('arrow-right')}</span><span class="pv-to ${p.miss ? 'miss' : ''}" title="${esc(p.to)}">${esc(p.to)}</span></div>`).join('');
+  const templates = r.templates.map(t => `<div class="tpl-box"><span>${t.label}</span><code title="${esc(t.value)}">${esc(t.value)}</code></div>`).join('');
+  openModal({
+    title: `${r.name} · 整理计划预览`,
+    sub: '按当前规则生成归档计划，以下仅为演示示例，不会读取或移动真实文件。',
+    body: `
+      <div class="modal-info"><b>${r.name}</b><span class="badge">${r.type}</span><span class="badge ${r.on ? 'green' : ''}">${r.on ? '启用中' : '已停用'}</span><span class="page-note">${r.source} · 近 7 天整理 ${r.items} 项</span></div>
+      ${templates}
+      <div class="modal-section">归档预览（原名 → 最终结果）</div>
+      <div class="preview-list">${rows}</div>
+      <p class="modal-note">预览仅生成归档计划，不移动或重命名文件；确认执行会进入扫描确认演示。</p>`,
+    footer: `<button class="btn btn-outline push" type="button" data-action="regen-preview">${ic('refresh')} 重新生成</button><button class="btn btn-outline" type="button" data-action="close-modal">取消</button><button class="btn btn-primary" type="button" data-action="run-rule">${ic('play', 'fill')} 确认执行</button>`
+  });
+}
+
+function openTitleModal(id) {
+  const it = queueViewItems().find(x => x.id === id);
+  if (!it) return;
+  openModal({
+    title: it.missed ? '重试 TMDB 片名匹配' : '修改识别出的片名',
+    sub: '保存后会以新片名重新生成整理预览；正式版会重新请求 TMDB 校验。',
+    body: `
+      <div class="modal-info"><b>${esc(it.original)}</b><span class="badge">${it.type === 'movie' ? '电影' : '剧集'}</span>${it.missed ? '<span class="badge danger">TMDB 未命中</span>' : ''}</div>
+      <label class="field"><span>片名</span><input id="titleEditInput" type="text" value="${esc(it.title)}" placeholder="输入正确的片名" autofocus autocomplete="off"></label>
+      <p class="modal-note">${it.missed ? '修改片名并保存后，演示会将其视为重新匹配成功，加入本次待整理计划。' : '保存后仅用于本次演示预览，不会修改真实配置或媒体文件。'}</p>`,
+    footer: `<button class="btn btn-outline" type="button" data-action="close-modal">取消</button><button class="btn btn-primary" type="button" data-action="save-title" data-item="${it.id}">${ic('check')} ${it.missed ? '保存并重新校验' : '保存片名'}</button>`
+  });
+}
+
+function saveTitle(id) {
+  const input = $('#titleEditInput');
+  const val = input ? input.value.trim() : '';
+  if (!val) { toast('请输入片名后再保存', 'alert'); if (input) input.focus(); return; }
+  state.titles[id] = val;
+  state.fixed.add(id);
+  closeModal();
+  refreshContent();
+  toast(`片名已更新为「${val}」（演示）`, 'check');
+}
+
+/* ============================================================
+   动作 / 事件
+   ============================================================ */
+function downloadFile(filename, text, mime) {
+  try {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  } catch (err) { /* 忽略演示环境下载失败 */ }
+}
+
+function exportDemo() {
+  const payload = { sample: 'MediaSorter WebUI redesign preview', demo: true, generatedAt: new Date().toISOString(), stats: { archivedThisWeek: 156, pending: pendingCount(), cacheHitRate: 92, storages: 3, rules: RULES.length, schedules: SCHEDULES.length }, note: '虚构演示数据，不含真实配置、凭据或媒体路径。' };
+  downloadFile('mediasorter-demo-summary.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+  toast('已导出演示摘要 JSON', 'download');
+}
+
+function exportLogs() {
+  const csv = ['time,level,source,message', ...LOGS.map(l => [l.time, l.level, l.source, l.msg].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\r\n');
+  downloadFile('mediasorter-demo-logs.csv', '\ufeff' + csv, 'text/csv;charset=utf-8');
+  toast('已导出演示日志 CSV', 'download');
+}
+
+function testTitle() {
+  const input = $('#tryInput');
+  const box = $('#tryResult');
+  if (!box) return;
+  const value = input ? input.value.trim() : '';
+  if (!value) {
+    box.className = 'result-line miss';
+    box.innerHTML = `${ic('alert')}<span>请输入片名</span>`;
+    return;
+  }
+  const quiet = value.toLowerCase().includes('quiet');
+  box.className = 'result-line ok';
+  box.innerHTML = `${ic('check-circle')}<span><b>${esc(value)} → ${quiet ? '静默轨道（电影 · 2024）' : '已生成演示匹配（电影 · 2026）'}</b> <span class="muted">· 演示数据，不请求 TMDB</span></span>`;
+  toast('已刷新片名试搜结果（演示）', 'check-circle');
+}
+
+function saveAccount() {
+  const form = $('#accountForm');
+  if (!form) return;
+  const inputs = $$('input', form);
+  const cur = inputs[0].value.trim();
+  const user = inputs[1].value.trim();
+  const pass = inputs[2].value;
+  const pass2 = inputs[3].value;
+  if (pass && pass !== pass2) { toast('两次输入的新密码不一致', 'alert'); inputs[3].focus(); return; }
+  if (!cur && !user && !pass && !pass2) { toast('未填写任何修改内容', 'info'); return; }
+  if (pass && pass.length < 6) { toast('新密码至少需要 6 个字符', 'alert'); inputs[2].focus(); return; }
+  inputs.forEach(i => { i.value = ''; });
+  toast('演示：登录设置已保存（未写入真实配置）', 'check');
+}
+
+function handleAction(action, el) {
+  switch (action) {
+    case 'open-sidebar': openSidebar(); break;
+    case 'close-sidebar': closeSidebar(); break;
+    case 'open-scan': openScanModal(el.dataset.mode || 'full'); break;
+    case 'scan-mode': setScanMode(el.dataset.mode); break;
+    case 'confirm-scan': startDemoScan(); break;
+    case 'close-modal': closeModal(); break;
+    case 'preview-rule': openRuleModal(el.dataset.id); break;
+    case 'regen-preview': toast('已重新生成预览（演示）', 'refresh'); break;
+    case 'run-rule': closeModal(); setTimeout(() => openScanModal('full'), 190); break;
+    case 'edit-title': openTitleModal(el.dataset.item); break;
+    case 'save-title': saveTitle(el.dataset.item); break;
+    case 'exclude': state.excluded.add(el.dataset.item); refreshContent(); toast('已从本次计划排除，源文件保留（演示）', 'check'); break;
+    case 'restore': state.excluded.delete(el.dataset.item); refreshContent(); toast('已恢复到本次整理计划（演示）', 'rotate'); break;
+    case 'restore-all': state.excluded.clear(); refreshContent(); toast('已恢复全部排除项（演示）', 'rotate'); break;
+    case 'filter-act': state.activityFilter = el.dataset.filter; refreshContent(); break;
+    case 'filter-log': state.logFilter = el.dataset.filter; refreshContent(); break;
+    case 'cache-tab': state.cacheTab = el.dataset.tab; refreshContent(); break;
+    case 'select-model': state.ai.model = el.dataset.model; refreshContent(); break;
+    case 'set-level': state.ai.levels = el.dataset.level; refreshContent(); break;
+    case 'set-lang': state.ai.lang = el.dataset.lang; refreshContent(); break;
+    case 'try-type': { const parent = el.parentElement; $$('.seg-btn', parent).forEach(b => b.classList.toggle('active', b === el)); break; }
+    case 'test-title': testTitle(); break;
+    case 'toggle-key': toast('演示样品不读取或显示真实密钥。', 'shield'); break;
+    case 'save-ai': toast('演示：识别设置已保存（未写入真实配置）', 'check'); break;
+    case 'save-cache': toast('演示：缓存设置已保存（未写入真实配置）', 'check'); break;
+    case 'save-account': saveAccount(); break;
+    case 'logout': toast('这是静态样品，不会退出任何真实会话。', 'shield'); break;
+    case 'export': exportDemo(); break;
+    case 'export-logs': exportLogs(); break;
+    case 'clear-cache': toast('演示：已清理过期缓存（未触碰媒体文件）', 'trash'); break;
+    case 'rebuild-cache': toast('演示：已开始重建缓存索引（未改动真实数据）', 'refresh'); break;
+    case 'test-storage': toast(`「${el.dataset.name || '存储'}」连接正常（演示）`, 'check-circle'); break;
+    case 'edit-storage': toast('演示样品未接入存储编辑表单。', 'info'); break;
+    case 'edit-rule': toast('演示样品未接入规则编辑表单。', 'info'); break;
+    case 'run-schedule': { const s = SCHEDULES.find(x => x.id === el.dataset.id); toast(`已触发「${s ? s.name : '任务'}」（演示，不会执行真实扫描）`, 'play'); break; }
+    case 'edit-schedule': toast('演示样品未接入定时任务编辑表单。', 'info'); break;
+    case 'demo-add': toast(`演示：${el.dataset.label}表单将在正式改造时接入。`, 'info'); break;
+    default: break;
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const searchHit = e.target.closest('[data-search-go], [data-search-action]');
+  if (searchHit) {
+    const nav = searchHit.dataset.searchGo;
+    const act = searchHit.dataset.searchAction;
+    searchInput.value = '';
+    hideSearch();
+    if (nav) setView(nav); else if (act) handleAction(act, searchHit);
+    return;
+  }
+  if (!e.target.closest('.search')) hideSearch();
+  if (e.target.closest('[data-modal-backdrop]')) { closeModal(); return; }
+  const navEl = e.target.closest('[data-nav]');
+  if (navEl) { e.preventDefault(); setView(navEl.dataset.nav); return; }
+  const actEl = e.target.closest('[data-action]');
+  if (actEl) handleAction(actEl.dataset.action, actEl);
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (!el) return;
+  const kind = el.dataset.change;
+  const id = el.dataset.id;
+  const checked = el.checked;
+  if (kind === 'toggle-rule') {
+    const r = RULES.find(x => x.id === id); if (!r) return;
+    r.on = checked;
+    refreshContent();
+  } else if (kind === 'toggle-schedule') {
+    const s = SCHEDULES.find(x => x.id === id); if (!s) return;
+    s.on = checked;
+    refreshContent();
+  } else if (kind === 'fallback') {
+    state.ai.fallback = checked; refreshContent();
+  } else if (kind === 'tmdb') {
+    state.ai.tmdb = checked; refreshContent();
+  } else if (kind === 'replace') {
+    state.ai.replace = checked; refreshContent();
+  } else if (kind.startsWith('cache-')) {
+    const key = kind.slice(6);
+    if (key in state.cache) { state.cache[key] = checked; refreshContent(); }
+  }
+});
+
+/* ============================================================
+   搜索
+   ============================================================ */
+function renderSearch(items, q) {
+  if (!items.length) {
+    searchResults.innerHTML = `<div class="search-empty">没有找到「${esc(q)}」相关结果</div>`;
+    searchResults.hidden = false;
+    return;
+  }
+  searchResults.innerHTML = `<div class="search-label">${q ? '搜索结果' : '快捷跳转'}</div>` + items.map(it => {
+    const attr = it.nav ? `data-search-go="${it.nav}"` : `data-search-action="${it.action}"`;
+    return `<button class="search-item" type="button" ${attr}><span class="si-ic">${ic(it.icon)}</span><span class="si-main"><b>${esc(it.label)}</b><span>${esc(it.hint)}</span></span>${ic('chevron-right')}</button>`;
+  }).join('');
+  searchResults.hidden = false;
+}
+
+function updateSearch() {
+  const q = searchInput.value.trim().toLowerCase();
+  const items = q ? SEARCH_INDEX.filter(x => (x.label + ' ' + x.hint).toLowerCase().includes(q)).slice(0, 7) : SEARCH_INDEX.slice(0, 6);
+  renderSearch(items, q);
+}
+
+function hideSearch() { searchResults.hidden = true; }
+
+searchInput.addEventListener('focus', updateSearch);
+searchInput.addEventListener('input', updateSearch);
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const first = searchResults.querySelector('.search-item');
+    if (first) { e.preventDefault(); first.click(); }
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  const key = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && key === 'k') {
+    e.preventDefault();
+    if (!modalRoot.hidden) return;
+    searchInput.focus();
+    searchInput.select();
+    updateSearch();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (!modalRoot.hidden) { closeModal(); return; }
+    if (!searchResults.hidden) { hideSearch(); searchInput.blur(); return; }
+    closeSidebar();
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  const v = location.hash.replace('#', '');
+  if (NAV_META[v] && v !== state.view) setView(v);
+});
+window.addEventListener('resize', () => { if (window.innerWidth > 900) closeSidebar(); });
+
+/* 初始化 */
+const initialView = location.hash.replace('#', '');
+setView(NAV_META[initialView] ? initialView : 'dashboard');
+</script>
+</body>
+</html>

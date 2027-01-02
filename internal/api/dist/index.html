@@ -13,65 +13,150 @@
 (function () {
   try {
     var t = localStorage.getItem('mediasorter-theme');
-    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    document.documentElement.dataset.theme = t;
+    /* White is the default appearance for first visits; a saved dark choice is kept. */
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
   } catch (e) { document.documentElement.dataset.theme = 'light'; }
 })();
 </script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="workbench.css">
+<link rel="stylesheet" href="workbench-data.css">
 </head>
 <body>
-<div class="app">
-  <!-- 侧边栏 -->
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div>
-      <div class="brand-text">
-        <div class="brand-name">MediaSorter</div>
-        <div class="brand-sub">影视文件整理</div>
-      </div>
-    </div>
-    <nav class="nav" aria-label="主导航">
-      <div class="nav-group">
-        <div class="nav-label">主菜单</div>
-        <button type="button" class="nav-item active" data-view="dashboard" aria-label="总览" aria-current="page"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span class="nav-text">总览</span></button>
-      </div>
-      <div class="nav-group">
-        <div class="nav-label">媒体管理</div>
-        <button type="button" class="nav-item" data-view="storages" aria-label="存储"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span class="nav-text">存储</span></button>
-        <button type="button" class="nav-item" data-view="rules" aria-label="整理规则"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--surface-2)"/><circle cx="16" cy="12" r="2" fill="var(--surface-2)"/><circle cx="11" cy="18" r="2" fill="var(--surface-2)"/></svg></span><span class="nav-text">整理规则</span></button>
-        <button type="button" class="nav-item" data-view="schedule" aria-label="定时任务"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-text">定时任务</span></button>
-      </div>
-      <div class="nav-group">
-        <div class="nav-label">系统</div>
-        <button type="button" class="nav-item" data-view="ai" aria-label="识别设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span class="nav-text">识别设置</span></button>
-        <button type="button" class="nav-item" data-view="cache" aria-label="缓存设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="7.5" ry="3"/><path d="M4.5 5v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V5"/><path d="M4.5 11.5V18c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6.5"/><path d="M8.5 13.7l1.6 1.6 3.4-3.4"/></svg></span><span class="nav-text">缓存设置</span></button>
-        <button type="button" class="nav-item" data-view="logs" aria-label="日志"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></svg></span><span class="nav-text">日志</span></button>
-        <button type="button" class="nav-item" data-view="settings" aria-label="设置"><span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">设置</span></button>
-      </div>
+
+<!-- SVG icon sprite (approved preview assets only; no mock CSS/JS/data) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.5 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.5A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.5Z"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="18" r="2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/><rect x="10" y="10" width="4" height="4" rx="1"/></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v5h5M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M6.1 8.1A7 7 0 0 1 19 10M17.9 15.9A7 7 0 0 1 5 14"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.8 2.4 17.4A2 2 0 0 0 4.1 20.4h15.8a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11a2.8 2.8 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11l-1 8.5L18.5 10H12Z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.7 2.7 0 1 1 4.3 2.2c-.9.6-1.8 1.1-1.8 2.6M12 17h.01"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h.01M7 15h.01M11 9h6M11 15h4"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 0 1-.7-9.9A7 7 0 0 1 19.5 10a4 4 0 0 1-.5 8Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="m8 2 4 4 4-4"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M16 8l4 4-4 4M20 12H9"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v5l-4 2v-7Z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.4 3.1 7.6 7.5 9.5 4.4-1.9 7.5-5.1 7.5-9.5V6Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M18 5l2 2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5M3 17l9 5 9-5"/></symbol>
+</svg>
+
+<div class="wb-app">
+  <aside class="wb-rail" aria-label="快捷导航">
+    <button type="button" class="wb-rail-logo" data-view="dashboard" title="MediaSorter 工作台" aria-label="MediaSorter 工作台"><svg class="wb-ic" aria-hidden="true"><use href="#i-grid"></use></svg></button>
+    <nav class="wb-rail-nav" aria-label="主导航">
+      <button type="button" class="wb-rail-btn active" data-view="dashboard" title="工作台" aria-label="工作台" aria-current="page"><svg class="wb-ic" aria-hidden="true"><use href="#i-grid"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="queue" title="待整理" aria-label="待整理"><svg class="wb-ic" aria-hidden="true"><use href="#i-inbox"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="history" title="最近完成" aria-label="最近完成"><svg class="wb-ic" aria-hidden="true"><use href="#i-check-circle"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="storages" title="存储" aria-label="存储"><svg class="wb-ic" aria-hidden="true"><use href="#i-database"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="rules" title="整理规则" aria-label="整理规则"><svg class="wb-ic" aria-hidden="true"><use href="#i-sliders"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="schedule" title="定时任务" aria-label="定时任务"><svg class="wb-ic" aria-hidden="true"><use href="#i-calendar"></use></svg></button>
+      <span class="wb-rail-sep" aria-hidden="true"></span>
+      <button type="button" class="wb-rail-btn" data-view="ai" title="识别设置" aria-label="识别设置"><svg class="wb-ic" aria-hidden="true"><use href="#i-cpu"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="cache" title="缓存设置" aria-label="缓存设置"><svg class="wb-ic" aria-hidden="true"><use href="#i-layers"></use></svg></button>
+      <button type="button" class="wb-rail-btn" data-view="logs" title="日志" aria-label="日志"><svg class="wb-ic" aria-hidden="true"><use href="#i-file-text"></use></svg></button>
     </nav>
+    <div class="wb-rail-bottom">
+      <button type="button" class="wb-rail-btn" data-view="settings" title="设置" aria-label="设置"><svg class="wb-ic" aria-hidden="true"><use href="#i-settings"></use></svg></button>
+    </div>
   </aside>
 
-  <!-- 主区域 -->
-  <main class="main">
-    <header class="topbar">
-      <div class="topbar-heading">
-        <div class="crumb">MEDIASORTER <span class="crumb-sep">/</span> <b id="viewCrumb">总览</b></div>
-        <div class="topbar-title" id="viewTitle">整理总览</div>
-        <div class="topbar-sub" id="viewSub">影视文件整理状态一览，扫描、归档与识别尽在掌握。</div>
+  <aside class="wb-sidebar" id="wbSidebar" aria-label="侧边导航">
+    <div class="wb-side-head">
+      <div class="wb-side-heading"><svg class="wb-ic" aria-hidden="true"><use href="#i-folder"></use></svg> 媒体库</div>
+      <button type="button" class="wb-icon-btn sm wb-side-close" id="wbSideClose" aria-label="关闭导航"><svg class="wb-ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+    </div>
+    <nav class="wb-side-nav" aria-label="工作台导航">
+      <div class="wb-side-section">工作</div>
+      <button type="button" class="wb-side-link nav-item active" data-view="dashboard" aria-label="工作台" aria-current="page"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-grid"></use></svg></span><span class="nav-text">工作台</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="queue" aria-label="待整理"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-inbox"></use></svg></span><span class="nav-text">待整理</span><span class="wb-count" id="wbCountQueue">—</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="history" aria-label="最近完成"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-check-circle"></use></svg></span><span class="nav-text">最近完成</span></button>
+      <div class="wb-side-section">媒体库</div>
+      <div class="wb-side-tree">
+      <button type="button" class="wb-side-link nav-item" data-view="storages" aria-label="存储"><span class="wb-tree-ic orange"><svg class="wb-ic" aria-hidden="true"><use href="#i-database"></use></svg></span><span class="nav-text">存储</span><span class="wb-count" id="wbCountStorages">—</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="rules" aria-label="整理规则"><span class="wb-tree-ic green"><svg class="wb-ic" aria-hidden="true"><use href="#i-sliders"></use></svg></span><span class="nav-text">整理规则</span><span class="wb-count" id="wbCountRules">—</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="schedule" aria-label="定时任务"><span class="wb-tree-ic blue"><svg class="wb-ic" aria-hidden="true"><use href="#i-calendar"></use></svg></span><span class="nav-text">定时任务</span><span class="wb-count" id="wbCountSchedules">—</span></button>
       </div>
-      <div class="topbar-actions">
+      <div class="wb-side-section">系统</div>
+      <button type="button" class="wb-side-link nav-item" data-view="ai" aria-label="识别设置"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-cpu"></use></svg></span><span class="nav-text">识别设置</span><span class="wb-count" id="wbNavAiState">—</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="cache" aria-label="缓存设置"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-layers"></use></svg></span><span class="nav-text">缓存设置</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="logs" aria-label="日志"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-file-text"></use></svg></span><span class="nav-text">日志</span></button>
+      <button type="button" class="wb-side-link nav-item" data-view="settings" aria-label="设置"><span class="nav-ico"><svg class="wb-ic" aria-hidden="true"><use href="#i-settings"></use></svg></span><span class="nav-text">设置</span></button>
+    </nav>
+    <div class="wb-side-foot">
+      <div class="wb-engine-card">
+        <div class="wb-engine-head">
+          <span class="wb-engine-bolt"><svg class="wb-ic" aria-hidden="true"><use href="#i-zap"></use></svg></span>
+          <b id="wbEngineState">读取中</b>
+          <span class="badge" id="wbEngineBadge">—</span>
+        </div>
+        <div class="wb-engine-name" id="wbEngineName">—</div>
+        <div class="wb-engine-meta" id="wbEngineMeta">—</div>
+        <div class="wb-engine-foot"><span id="wbEngineFootText">—</span></div>
+      </div>
+      <div class="wb-side-util">
+        <button type="button" class="wb-theme-btn" id="btnTheme" aria-label="切换深色外观" title="切换深色外观" aria-pressed="false"><svg class="wb-ic wb-ico-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="wb-ic wb-ico-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg></button>
+        <span class="wb-side-version" id="wbSideVersion">—</span>
+      </div>
+    </div>
+  </aside>
+
+  <section class="wb-workspace">
+    <header class="wb-topbar">
+      <div class="wb-topbar-left">
+        <button type="button" class="wb-icon-btn wb-menu-btn" id="btnWbMenu" aria-label="打开导航" aria-controls="wbSidebar" aria-expanded="false"><svg class="wb-ic" aria-hidden="true"><use href="#i-menu"></use></svg></button>
+        <div class="wb-crumb" aria-label="当前位置"><span class="wb-crumb-root">MediaSorter</span><span class="wb-crumb-sep">/</span><b id="viewCrumb">总览</b></div>
+      </div>
+      <div class="wb-hidden" aria-hidden="true">
+        <span id="viewTitle">整理总览</span>
+        <span id="viewSub">影视文件整理状态一览，扫描、归档与识别尽在掌握。</span>
         <span class="ai-badge" id="aiBadge">AI 引擎加载中…</span>
         <span class="status-pill" id="runStatus">运行中</span>
-        <button class="theme-btn" id="btnTheme" title="切换深色 / 浅色外观" aria-label="切换深色或浅色外观">
-          <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-          <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
-        </button>
       </div>
     </header>
+    <div class="wb-workspace-body">
+      <main class="wb-content" id="wbContent" tabindex="-1">
+        <!-- Dashboard: live read-only overview container, hidden legacy targets, and the one real cache card -->
+        <section class="view" id="view-dashboard">
+          <div id="wbDashboard"></div>
+          <div class="wb-hidden" id="wbLegacyDashboard">
 
-    <!-- 总览 -->
-    <section class="view" id="view-dashboard">
       <div class="cards">
         <div class="card stat">
           <div class="stat-label">存储后端</div>
@@ -109,7 +194,8 @@
           </div>
         </div>
       </div>
-      <div class="card cache-manage-card">
+          </div>
+<div class="card cache-manage-card">
         <div class="card-head">
           <div>
             <div class="card-title" style="margin-bottom:4px">缓存管理</div>
@@ -170,10 +256,15 @@
         </div>
         <div class="hint" id="cacheManageHint">缓存数据保存在持久化目录中，重建与清理只影响索引和解析结果，不触碰媒体文件。</div>
       </div>
-    </section>
+        </section>
 
-    <!-- 存储 -->
-    <section class="view hidden" id="view-storages">
+        <section class="view hidden" id="view-queue">
+          <div id="wbQueue"></div>
+        </section>
+        <section class="view hidden" id="view-history">
+          <div id="wbHistory"></div>
+        </section>
+<section class="view hidden" id="view-storages">
       <div class="storage-grid" id="storageGrid"></div>
     </section>
 
@@ -611,7 +702,11 @@
         </div>
       </div>
     </section>
-  </main>
+      </main>
+      <aside class="wb-insight" id="wbInsight" aria-label="运行简报"></aside>
+    </div>
+  </section>
+  <div class="wb-scrim" id="wbScrim"></div>
 </div>
 
 <!-- 存储编辑弹窗 -->

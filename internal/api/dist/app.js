@@ -26,7 +26,7 @@
         body: opts.body ? JSON.stringify(opts.body) : undefined,
       });
       const data = await res.json().catch(() => ({}));
-      if (res.status === 401 && path !== '/auth/status') showLogin();
+      if (res.status === 401 && path !== '/auth/status') { showLogin(); wbAuthLost(); }
       if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
       return data;
     } finally {
@@ -86,6 +86,8 @@
     logs:      { title: '日志', crumb: '日志', sub: '查看系统运行与文件整理日志，最多保留最近 500 条。' },
     settings:  { title: '设置', crumb: '设置', sub: '管理 Web 控制台登录账号与密码。' },
   };
+  viewMeta.queue = { title: '待整理', crumb: '待整理', sub: '按已配置的整理规则查看来源与目标；仅在你点击「生成预览」时计算只读整理计划。' };
+  viewMeta.history = { title: '最近完成', crumb: '最近完成', sub: '仅展示服务日志中已完成的整理记录。' };
   let currentViewName = 'dashboard';
   function switchView(name) {
     currentViewName = name;
@@ -98,6 +100,7 @@
       if (active) n.setAttribute('aria-current', 'page');
       else n.removeAttribute('aria-current');
     });
+    wbSyncNav(name);
     const m = viewMeta[name] || { title: name, crumb: name, sub: '' };
     $('#viewTitle').textContent = m.title;
     $('#viewCrumb').textContent = m.crumb;
@@ -110,6 +113,7 @@
   }));
 
   function refreshView(name) {
+    wbRefreshAll();
     switch (name) {
       case 'dashboard': loadDashboard(); break;
       case 'storages': loadStorages(); break;
@@ -1099,7 +1103,7 @@
       $('#extTrigger').setAttribute('aria-expanded', 'false');
     }
     if (!$('#ruActionWrap').contains(e.target)) $('#ruActionPanel').classList.add('hidden');
-    if (!$('#ruMediaTypeWrap').contains(e.target)) $('#ruMediaTypePanel').classList.add('hidden');
+    if (!$('#ruMediaTypeWrap')?.contains(e.target)) $('#ruMediaTypePanel')?.classList.add('hidden');
     if (!$('#pickStorageWrap').contains(e.target)) $('#pickStoragePanel').classList.add('hidden');
 if (!$('#schRuleWrap').contains(e.target)) $('#schRulePanel').classList.add('hidden');
 if (!$('#stTypeWrap').contains(e.target)) $('#stTypePanel').classList.add('hidden');
@@ -2630,12 +2634,15 @@ if (!$('#cacheClearWrap').contains(e.target)) $('#cacheClearPanel').classList.ad
   function startAppLoop() {
     if (appLoopStarted) return;
     appLoopStarted = true;
-    loadDashboard();
+    const wbTick = () => {
+      if (wbIsLoggedIn()) { loadDashboard(); wbRefreshAll(); }
+    };
+    wbTick();
     setInterval(() => {
-      if (document.visibilityState === 'visible') loadDashboard();
+      if (document.visibilityState === 'visible') wbTick();
     }, 10000);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') loadDashboard();
+      if (document.visibilityState === 'visible') wbTick();
     });
   }
   async function doLogin() {
@@ -2686,7 +2693,531 @@ if (!$('#cacheClearWrap').contains(e.target)) $('#cacheClearPanel').classList.ad
     location.reload();
   });
 
+/* MediaSorter Workbench — read-only view data layer.
+   All requests go through the original api() helper (GET only). The only POST
+   reachable from this module is the original read-only rule preview, and only
+   from an explicit "生成预览" click. */
+// WB_READONLY_MODULE_BEGIN
+const WB_READONLY = true;
+const wbSnapshot = {
+  loaded: false, loading: null, stale: false, refreshedAt: '',
+  data: {}, errors: {},
+};
+let wbAuthGeneration = 0;
+const wbToday = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+function wbValidTime(v) {
+  if (!v || typeof v !== 'string') return '';
+  if (v.startsWith('0001-01-01')) return '';
+  if (!Number.isFinite(Date.parse(v))) return '';
+  return v.replace('T', ' ').slice(0, 19);
+}
+function wbTimeMs(v) {
+  return Number.isFinite(Date.parse(v)) ? Date.parse(v) : Infinity;
+}
+function wbArray(v) { return Array.isArray(v) ? v : []; }
+function wbAllErrors() {
+  const labels = [];
+  for (const [key, value] of Object.entries(wbSnapshot.errors || {})) {
+    if (!value) continue;
+    const label = ({
+      status: '运行状态', storages: '存储列表', rules: '整理规则', schedules: '定时任务',
+      logs: '运行日志', cache: '缓存统计', aiInfo: '识别引擎', aiModels: '模型列表',
+    })[key] || key;
+    labels.push(`${label}：${value}`);
+  }
+  return labels;
+}
+function wbErrBox() {
+  const errs = wbAllErrors();
+  if (!errs.length) return '';
+  return `<div class="wb-notice wb-notice-error" role="alert"><svg class="wb-ic sm" aria-hidden="true"><use href="#i-alert"></use></svg><div class="wb-notice-body"><strong>部分真实数据暂时无法读取</strong><ul class="wb-notice-list">${errs.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></div>`;
+}
+function wbIsLoggedIn() {
+  const overlay = $('#loginOverlay');
+  return !!overlay && overlay.classList.contains('hidden');
+}
+function wbAuthLost() {
+  if (wbIsLoggedIn()) return false;
+  // An in-flight batch may finish after a 401 caused showLogin(). Never let
+  // that response repopulate a logged-out dashboard.
+  wbAuthGeneration += 1;
+  wbSnapshot.loading = null;
+  wbSnapshot.stale = false;
+  wbSnapshot.loaded = false;
+  wbSnapshot.data = {};
+  wbSnapshot.errors = {};
+  wbSnapshot.refreshedAt = '';
+  wbInitialRender(true);
+  wbPaintSide();
+  return true;
+}
+async function wbFetchAll() {
+  const paths = {
+    status: '/status', storages: '/storages', rules: '/rules', schedules: '/schedules',
+    logs: '/logs', cache: '/cache/stats', aiInfo: '/ai/info', aiModels: '/ai/models',
+  };
+  const keys = Object.keys(paths);
+  const results = await Promise.allSettled(keys.map((key) => api(paths[key])));
+  const next = { data: {}, errors: {} };
+  results.forEach((result, i) => {
+    const key = keys[i];
+    if (result.status === 'fulfilled') {
+      next.data[key] = result.value;
+      next.errors[key] = '';
+    } else {
+      next.errors[key] = String(result.reason && result.reason.message || '读取失败');
+    }
+  });
+  return next;
+}
+function wbRefreshAll() {
+  if (!wbIsLoggedIn()) return Promise.resolve();
+  if (wbSnapshot.loading) { wbSnapshot.stale = true; return wbSnapshot.loading; }
+  const generation = wbAuthGeneration;
+  const run = (async () => {
+    do {
+      wbSnapshot.stale = false;
+      let next;
+      try { next = await wbFetchAll(); }
+      catch (e) { next = { data: {}, errors: { status: String(e && e.message || '读取失败') } }; }
+      if (generation !== wbAuthGeneration) return;
+      if (!wbIsLoggedIn()) { wbAuthLost(); return; }
+      wbSnapshot.data = next.data;
+      wbSnapshot.errors = next.errors;
+      // Keep the original path formatter's storage lookup in step with the
+      // storages returned by the same read-only snapshot.
+      if (next.data.storages) storageCache = wbArray(next.data.storages);
+      wbSnapshot.loaded = true;
+      wbSnapshot.refreshedAt = wbToday();
+    } while (wbSnapshot.stale && wbIsLoggedIn());
+    if (generation !== wbAuthGeneration) return;
+    wbSnapshot.loading = null;
+    wbRenderAll();
+  })();
+  wbSnapshot.loading = run;
+  return run;
+}
+function wbIcon(name, cls = '') {
+  return `<svg class="wb-ic ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+function wbRuleName(id) {
+  const rules = wbArray(wbSnapshot.data.rules);
+  const found = rules.find((r) => r && String(r.id) === String(id));
+  return found && found.name ? found.name : '';
+}
+function wbEngineLabel(status) {
+  const info = wbSnapshot.data.aiInfo;
+  const raw = String(status && status.ai_engine || info && info.engine || '').trim();
+  if (raw === 'onnx-cpu') return 'ONNX CPU';
+  if (raw === 'regex-fallback') return '规则解析';
+  return raw || '—';
+}
+function wbAiModelError() {
+  const d = wbSnapshot.data;
+  const modelData = d.aiModels;
+  if (wbSnapshot.errors.aiModels) return wbSnapshot.errors.aiModels;
+  if (modelData && modelData.error) return String(modelData.error);
+  return '';
+}
+
+/* ---------- shell ---------- */
+let wbDrawerOpen = false;
+let wbDrawerReturn = null;
+function wbApplyDrawer(open, restoreFocus) {
+  const sidebar = $('#wbSidebar');
+  const scrim = $('#wbScrim');
+  const menu = $('#btnWbMenu');
+  if (!sidebar || !scrim) return;
+  wbDrawerOpen = !!open;
+  sidebar.classList.toggle('open', wbDrawerOpen);
+  scrim.classList.toggle('show', wbDrawerOpen);
+  if (menu) menu.setAttribute('aria-expanded', String(wbDrawerOpen));
+  document.body.classList.toggle('wb-drawer-open', wbDrawerOpen);
+  if (wbDrawerOpen) {
+    wbDrawerReturn = document.activeElement;
+    // Commit the .open class before moving focus: the sidebar is
+    // visibility:hidden while the drawer is closed, and focus() on a hidden
+    // subtree is ignored. Read a layout property to force that style flush
+    // synchronously; requestAnimationFrame is not dependable here.
+    // Only real controls qualify: a bare [href] also matches the sprite's
+    // SVG <use href="#…">, which is not focusable.
+    void sidebar.offsetWidth;
+    const first = sidebar.querySelector('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    if (first) first.focus({ preventScroll: true });
+  } else if (restoreFocus && wbDrawerReturn && wbDrawerReturn.isConnected) {
+    wbDrawerReturn.focus();
+  }
+  if (!wbDrawerOpen) wbDrawerReturn = null;
+}
+function wbSyncNav(name) {
+  $$('.wb-rail-btn').forEach((n) => {
+    const active = n.dataset.view === name;
+    n.classList.toggle('active', active);
+    if (active) n.setAttribute('aria-current', 'page');
+    else n.removeAttribute('aria-current');
+  });
+  $$('.wb-side-link.nav-item').forEach((n) => {
+    if (n.dataset.view === name) n.setAttribute('aria-current', 'page');
+    else n.removeAttribute('aria-current');
+  });
+}
+function wbInitShell() {
+  const sidebar = $('#wbSidebar');
+  const menu = $('#btnWbMenu');
+  if (!sidebar) return;
+  if (menu) menu.addEventListener('click', () => wbApplyDrawer(!wbDrawerOpen, true));
+  const close = $('#wbSideClose');
+  if (close) close.addEventListener('click', () => wbApplyDrawer(false, true));
+  const scrim = $('#wbScrim');
+  if (scrim) scrim.addEventListener('click', () => wbApplyDrawer(false, true));
+  sidebar.addEventListener('click', (e) => {
+    if (e.target.closest('[data-view]') && window.innerWidth <= 900) wbApplyDrawer(false, false);
+  });
+  window.addEventListener('resize', () => { if (window.innerWidth > 900 && wbDrawerOpen) wbApplyDrawer(false, false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !wbDrawerOpen) return;
+    if ($('#loginOverlay') && !$('#loginOverlay').classList.contains('hidden')) return;
+    if (document.querySelector('.modal:not(.hidden)')) return;
+    wbApplyDrawer(false, true);
+  }, false);
+  wbSyncNav(currentViewName);
+}
+
+/* ---------- loading / rendering ---------- */
+function wbLoading(text = '读取中…') {
+  return `<div class="wb-loading" role="status">${esc(text)}</div>`;
+}
+function wbInitialRender(force = false) {
+  for (const id of ['wbDashboard', 'wbQueue', 'wbHistory', 'wbInsight']) {
+    const el = document.getElementById(id);
+    if (el && (force || !el.innerHTML.trim())) el.innerHTML = wbLoading();
+  }
+}
+function wbPaintSide() {
+  const d = wbSnapshot.data;
+  const e = wbSnapshot.errors;
+  const authed = wbIsLoggedIn();
+  const status = authed ? d.status : undefined;
+  const list = authed ? wbArray(d.storages) : [];
+  const rules = authed ? wbArray(d.rules) : [];
+  const schedules = authed ? wbArray(d.schedules) : [];
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('wbCountQueue', '—');
+  set('wbCountStorages', !authed || e.storages ? '—' : (d.storages ? String(list.length) : '—'));
+  set('wbCountRules', !authed || e.rules ? '—' : (d.rules ? String(rules.length) : '—'));
+  set('wbCountSchedules', !authed || e.schedules ? '—' : (d.schedules ? String(schedules.length) : '—'));
+  const info = authed ? d.aiInfo : undefined;
+  const models = authed ? wbArray(d.aiModels && d.aiModels.models) : [];
+  const usable = models.filter((m) => m && m.usable);
+  const chosen = usable.find((m) => m && m.selected === true) || null;
+  const modelError = authed ? wbAiModelError() : '';
+  const engineEl = document.getElementById('wbEngineState');
+  const badge = document.getElementById('wbEngineBadge');
+  const versionEl = document.getElementById('wbSideVersion');
+  if (versionEl) versionEl.textContent = authed && status && status.version ? String(status.version) : '—';
+  if (engineEl) engineEl.textContent = !authed ? '—' : (!status ? (e.status ? '状态不可用' : '读取中') : (status.ai_ready ? '引擎就绪' : '规则解析'));
+  if (badge) {
+    badge.textContent = !status ? '—' : (status.ai_ready ? 'AI' : '规则');
+    badge.className = 'badge ' + (status && status.ai_ready ? 'green' : 'gray');
+  }
+  set('wbEngineName', chosen && chosen.name ? chosen.name : (info && info.model_path ? String(info.model_path).split(/[\\/]/).filter(Boolean).pop() : '—'));
+  set('wbEngineMeta', modelError ? '模型列表不可用' : (models.length ? `${usable.length} 个可用模型` : '暂无模型信息'));
+  const foot = document.getElementById('wbEngineFootText');
+  if (foot) foot.textContent = status ? (status.ai_ready ? wbEngineLabel(status) : '未加载 ONNX 引擎') : '—';
+  const aiState = document.getElementById('wbNavAiState');
+  if (aiState) aiState.textContent = status ? (status.ai_ready ? '就绪' : '规则解析') : '—';
+}
+function wbRenderDashboard() {
+  const box = $('#wbDashboard');
+  if (!box) return;
+  const d = wbSnapshot.data, e = wbSnapshot.errors;
+  const storages = wbArray(d.storages);
+  const rules = wbArray(d.rules);
+  const schedules = wbArray(d.schedules);
+  const status = d.status;
+  const info = d.aiInfo;
+  const modelData = d.aiModels;
+  const logs = wbArray(d.logs);
+  const completed = logs.filter((l) => l && l.category !== 'system' && l.status === 'moved');
+  const enabledStorages = storages.filter((s) => s && s.enabled).length;
+  const enabledRules = rules.filter((r) => r && r.enabled);
+  const kpi = (label, icon, scheme, value, foot) => `
+    <article class="wb-kpi">
+      <div class="wb-kpi-top"><span class="wb-kpi-label">${esc(label)}</span><span class="wb-kpi-ic ${scheme}">${wbIcon(icon)}</span></div>
+      <div class="wb-kpi-value">${esc(value)}</div>
+      <div class="wb-kpi-foot">${esc(foot)}</div>
+    </article>`;
+  const val = (key, value) => e[key] ? '—' : value;
+  const checkHead = (label, icon, scheme, value, foot) => kpi(label, icon, scheme, value, foot);
+
+  let runHtml = '';
+  if (!status) runHtml = e.status ? `<div class="wb-empty wb-empty-error">运行状态无法读取：${esc(e.status)}</div>` : wbLoading();
+  else {
+    const rid = status.running_rule_id || '';
+    const rs = rid && status.rule_status && status.rule_status[rid] ? status.rule_status[rid] : null;
+    const ruleName = rid ? (wbRuleName(rid) || `规则 ${rid}`) : '';
+    const counts = (r) => {
+      if (!r || r.status === 'running' && !(Number(r.total) > 0)) return '';
+      return `<span class="wb-run-counts">处理 ${esc(r.total ?? 0)} · 改名 ${esc(r.renamed ?? 0)} · 移动 ${esc(r.moved ?? 0)} · 失败 ${esc(r.failed ?? 0)}</span>`;
+    };
+    const stateWord = (v) => v === 'running' ? '进行中' : (v === 'done' ? '已结束' : (v === 'failed' ? '失败' : (v || '—')));
+    let rows = '';
+    if (rid || rs) {
+      rows += `<div class="wb-run-row"><span class="wb-run-label">整理任务</span><span class="wb-run-value"><span class="wb-status-dot ${rs && rs.status === 'failed' ? 'err' : 'warn'}"></span>${esc(ruleName || '—')} <span class="wb-run-note">${esc(stateWord(rs && rs.status))}</span></span></div>`;
+      if (rs) rows += `<div class="wb-run-row"><span class="wb-run-label">处理统计</span><span class="wb-run-value">${counts(rs) || `<span class="wb-run-note">进行中，尚未返回处理计数</span>`}</span></div>`;
+      if (rs && rs.status === 'failed') rows += `<div class="wb-run-row"><span class="wb-run-label">结果</span><span class="wb-run-value">任务执行失败，请查看运行日志。</span></div>`;
+    } else rows += `<div class="wb-run-row"><span class="wb-run-label">整理任务</span><span class="wb-run-value wb-run-note">当前没有运行中的整理任务</span></div>`;
+    rows += `<div class="wb-run-row"><span class="wb-run-label">媒体扫描</span><span class="wb-run-value"><span class="wb-status-dot ${status.scanning ? 'warn' : 'off'}"></span>${status.scanning ? '扫描中' : '当前未扫描'}</span></div>`;
+    rows += `<div class="wb-run-row"><span class="wb-run-label">识别引擎</span><span class="wb-run-value">${status.ai_ready ? '已就绪' : '规则解析模式'} <span class="wb-run-note">${esc(wbEngineLabel(status))}</span></span></div>`;
+    runHtml = `<div class="wb-run-grid">${rows}</div>`;
+  }
+
+  const modelList = wbArray(modelData && modelData.models).filter((m) => m && m.usable);
+  const selectedModel = modelList.find((m) => m.selected === true);
+  const aiModelError = wbAiModelError();
+  const ruleRows = enabledRules.slice(0, 5).map((r) => {
+    const action = r.action === 'rename_in_place' ? '原地重命名' : (r.dry_run ? '演练 · 移动' : '移动并重命名');
+    return `<div class="wb-list-row"><span class="wb-list-ic movie">${wbIcon(r.action === 'rename_in_place' ? 'edit' : 'folder')}</span><span class="wb-list-main"><span class="wb-list-title">${esc(r.name || '未命名规则')}</span><span class="wb-list-sub">${esc(action)}${r.dry_run ? ' · 演练' : ''}</span></span></div>`;
+  }).join('');
+  const completeRows = completed.slice(0, 6).map((a) => {
+    const inf = a.info || {};
+    const title = inf.title || inf.original_title || wbSourceName(a.source) || '未识别片名';
+    const rn = a.rule_id ? (wbRuleName(a.rule_id) || `规则 ${a.rule_id}`) : '';
+    return `<div class="wb-list-row"><span class="wb-list-ic ${inf.type === 'episode' ? 'episode' : 'movie'}">${wbIcon(inf.type === 'episode' ? 'tv' : 'film')}</span><span class="wb-list-main"><span class="wb-list-title">${esc(title)}</span><span class="wb-list-sub">${esc(wbValidTime(a.time) || '—')}${rn ? ' · ' + esc(rn) : ''}</span></span></div>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="wb-page-head">
+      <div><h1>整理总览</h1><p class="wb-page-sub">存储、整理规则、定时任务与识别状态，仅展示服务当前返回的数据。</p></div>
+      <div class="wb-page-meta"><span class="wb-updated">${wbIcon('clock', 'xs')}${wbSnapshot.refreshedAt ? '读取于 ' + esc(wbSnapshot.refreshedAt) : '正在读取'}</span></div>
+    </div>
+    ${wbErrBox()}
+    <div class="wb-kpis">
+      ${checkHead('存储后端', 'database', 'blue', val('storages', d.storages ? String(storages.length) : '—'), d.storages && !e.storages ? `已启用 ${enabledStorages} 个` : '不可用')}
+      ${checkHead('整理规则', 'sliders', 'green', val('rules', d.rules ? String(rules.length) : '—'), d.rules && !e.rules ? `已启用 ${enabledRules.length} 个` : '不可用')}
+      ${checkHead('识别引擎', 'cpu', 'orange', status ? (status.ai_ready ? '就绪' : '规则解析') : '—', status ? wbEngineLabel(status) : '不可用')}
+      ${checkHead('定时任务', 'calendar', 'purple', val('schedules', d.schedules ? String(schedules.length) : '—'), d.schedules && !e.schedules ? `已启用 ${schedules.filter((s) => s && s.enabled).length} 个` : '不可用')}
+    </div>
+    <div class="wb-dash-grid">
+      <section class="wb-panel">
+        <div class="wb-panel-head"><h2 class="wb-panel-title">当前运行</h2><span class="wb-panel-meta">状态来自整理服务</span></div>
+        <div class="wb-panel-body">${runHtml}</div>
+      </section>
+      <section class="wb-panel">
+        <div class="wb-panel-head"><h2 class="wb-panel-title">识别引擎</h2><button type="button" class="wb-link-btn" data-wb-go="ai">识别设置</button></div>
+        <div class="wb-panel-body">
+          ${e.aiModels || e.aiInfo || aiModelError ? `<div class="wb-list-empty wb-empty-error">模型信息暂时无法读取。${aiModelError ? ` ${esc(aiModelError)}` : ''}</div>` : `<div class="wb-list-title">${esc(info && info.ready ? 'AI 推理已就绪' : '规则解析模式')}</div>
+          <div class="wb-list-sub">${esc(selectedModel && selectedModel.name ? `当前模型：${selectedModel.name}` : (info && info.error ? '模型信息返回错误' : '未选择可用模型'))}</div>
+          <div class="wb-list-sub">${esc(modelList.length ? `可用模型 ${modelList.length} 个` : '暂无可用模型')}</div>`}
+        </div>
+      </section>
+    </div>
+    <div class="wb-dash-grid">
+      <section class="wb-panel">
+        <div class="wb-panel-head"><h2 class="wb-panel-title">已启用规则</h2><button type="button" class="wb-link-btn" data-wb-go="rules">管理规则</button></div>
+        <div class="wb-panel-body">${e.rules ? `<div class="wb-list-empty wb-empty-error">整理规则无法读取。</div>` : (ruleRows || `<div class="wb-list-empty">当前没有已启用的整理规则。</div>`)}</div>
+      </section>
+      <section class="wb-panel">
+        <div class="wb-panel-head"><h2 class="wb-panel-title">最近完成</h2><button type="button" class="wb-link-btn" data-wb-go="history">查看记录</button></div>
+        <div class="wb-panel-body">${e.logs ? `<div class="wb-list-empty wb-empty-error">运行日志无法读取。</div>` : (completeRows || `<div class="wb-list-empty">当前返回日志中没有已完成的整理记录。</div>`)}</div>
+      </section>
+    </div>`;
+}
+function wbFileName(raw) {
+  if (!raw) return '';
+  const text = String(raw).replace(/\\/g, '/');
+  const name = text.split('/').filter(Boolean).pop() || '';
+  return /^[A-Za-z0-9_-]+:$/.test(name) ? '' : name;
+}
+function wbShowPath(raw) {
+  if (!raw) return '—';
+  try {
+    const p = parseStoredPath(raw);
+    if (p) return p.hasPrefix ? `${p.name} · ${p.displayPath}` : p.displayPath;
+  } catch (e) { /* fall through to raw */ }
+  return String(raw);
+}
+function wbSourceName(raw) {
+  if (!raw) return '';
+  try {
+    const p = parseStoredPath(raw);
+    return wbFileName(p ? p.path : raw);
+  } catch (e) { return wbFileName(raw); }
+}
+function wbRenderQueue() {
+  const box = $('#wbQueue');
+  if (!box) return;
+  const rules = wbArray(wbSnapshot.data.rules);
+  const e = wbSnapshot.errors;
+  let body = '';
+  if (e.rules) body = `<div class="wb-empty wb-empty-error"><div class="wb-empty-title">整理规则无法读取</div><div class="wb-empty-sub">${esc(e.rules)}</div></div>`;
+  else if (!rules.length) body = `<div class="wb-empty"><div class="wb-empty-title">还没有整理规则</div><div class="wb-empty-sub">先在「整理规则」中配置来源与归档目标。这里不会自动扫描或整理文件。</div></div>`;
+  else {
+    const rid = wbSnapshot.data.status && wbSnapshot.data.status.running_rule_id;
+    body = rules.map((r) => {
+      const enabled = !!r.enabled;
+      const runNow = rid && String(rid) === String(r.id);
+      const action = r.action === 'rename_in_place' ? '原地重命名' : (r.action === 'move' ? (r.dry_run ? '演练 · 移动到新目录' : '移动到新目录') : (r.action || '动作未知'));
+      const condition = [];
+      if (r.media_type) condition.push(`类型 ${r.media_type}`);
+      if (r.year_min || r.year_max) condition.push(`年份 ${r.year_min || '…'}–${r.year_max || '…'}`);
+      if (r.min_resolution) condition.push(`最低分辨率 ${r.min_resolution}`);
+      if (Array.isArray(r.extensions) && r.extensions.length) condition.push(`扩展名 ${r.extensions.join(' / ')}`);
+      if (r.title_pattern) condition.push(`片名匹配 ${r.title_pattern}`);
+      const btn = enabled ? `<button type="button" class="btn btn-primary wb-preview-btn" data-wb-preview="${esc(String(r.id))}" ${runNow ? 'disabled' : ''}>${wbIcon('eye', 'sm')}生成预览</button>` : '';
+      return `<article class="wb-rule-card${enabled ? '' : ' is-off'}">
+        <div class="wb-rule-main">
+          <div class="wb-rule-head"><h3 class="wb-rule-name">${esc(r.name || '未命名规则')}</h3><span class="wb-rule-badges"><span class="badge ${enabled ? 'green' : 'gray'}">${enabled ? '已启用' : '已停用'}</span>${r.dry_run ? '<span class="badge yellow">演练</span>' : ''}${runNow ? '<span class="badge yellow">运行中</span>' : ''}<span class="badge blue">${esc(action)}</span></span></div>
+          <div class="wb-rule-paths">
+            <div class="wb-path-row"><span class="wb-path-key">来源</span><span class="wb-path-val">${esc(r.source_dir ? wbShowPath(r.source_dir) : '不限源目录')}</span></div>
+            <div class="wb-path-row"><span class="wb-path-key">目标</span><span class="wb-path-val">${r.action === 'rename_in_place' ? '原文件所在目录' : esc(r.move_to ? wbShowPath(r.move_to) : '—')}</span></div>
+          </div>
+          ${condition.length ? `<div class="wb-rule-conditions">${esc(condition.join(' · '))}</div>` : ''}
+          ${enabled ? '<div class="wb-rule-note">生成预览不会移动或重命名文件；确认执行仍需在原预览弹窗中操作。</div>' : '<div class="wb-rule-note">规则已停用，不提供预览。</div>'}
+        </div>
+        <div class="wb-rule-actions">${btn}</div>
+      </article>`;
+    }).join('');
+  }
+  box.innerHTML = `
+    <div class="wb-page-head"><div><h1>待整理</h1><p class="wb-page-sub">按已配置的整理规则查看来源与目标，点击「生成预览」后由服务计算整理计划。预览只读。</p></div><div class="wb-page-meta"><button type="button" class="wb-link-btn" data-wb-go="rules">管理规则</button></div></div>
+    ${e.rules ? `<div class="wb-notice wb-notice-error" role="alert">${wbIcon('alert', 'sm')}<div class="wb-notice-body">读取规则失败：${esc(e.rules)}</div></div>` : ''}
+    <div class="wb-rule-list">${body}</div>`;
+}
+function wbHistoryTitle(a) {
+  const inf = a.info || {};
+  return inf.title || inf.original_title || wbSourceName(a.source) || '未识别片名';
+}
+function wbHistoryType(a) {
+  const t = a.info && a.info.type;
+  if (t === 'movie') return { text: '电影', cls: 'movie', icon: 'film' };
+  if (t === 'episode') return { text: '剧集', cls: 'episode', icon: 'tv' };
+  return { text: '类型未知', cls: 'movie', icon: 'film' };
+}
+function wbRenderHistory() {
+  const box = $('#wbHistory');
+  if (!box) return;
+  const logs = wbArray(wbSnapshot.data.logs);
+  const e = wbSnapshot.errors;
+  const done = logs.filter((a) => a && a.category !== 'system' && a.status === 'moved');
+  const shown = done.slice(0, 25);
+  let body = '';
+  if (e.logs) body = '';
+  else if (!logs.length) body = `<div class="wb-empty"><div class="wb-empty-title">暂无运行日志</div><div class="wb-empty-sub">完成整理后，这里会显示最新返回的已完成记录。</div></div>`;
+  else if (!done.length) body = `<div class="wb-empty"><div class="wb-empty-title">当前没有已完成的整理记录</div><div class="wb-empty-sub">当前返回的 ${logs.length} 条日志中没有已完成的整理记录（status 为 moved）。</div></div>`;
+  else body = `<div class="wb-history-list">${shown.map((a) => {
+    const t = wbHistoryType(a);
+    const kind = a.kind === 'rename' ? '原地重命名' : (a.kind === 'move' ? '移动' : '');
+    const rid = a.rule_id;
+    const rname = rid ? (wbRuleName(rid) || (wbSnapshot.errors.rules ? `规则信息不可用 · ${rid}` : `未知规则 ${rid}`)) : '';
+    return `<article class="wb-history-row">
+      <span class="wb-history-ic wb-list-ic ${t.cls}">${wbIcon(t.icon)}</span>
+      <div class="wb-history-main">
+        <div class="wb-history-head"><h3 class="wb-history-title">${esc(wbHistoryTitle(a))}</h3><span class="badge gray">${esc(t.text)}</span>${kind ? `<span class="badge blue">${esc(kind)}</span>` : ''}</div>
+    <div class="wb-history-meta">${esc(wbValidTime(a.time) || '时间未知')} · ${rname ? `规则：${esc(rname)}` : '未关联规则'}</div>
+        <div class="wb-history-paths"><div class="wb-history-path"><span class="wb-meta-key">来源</span><span class="wb-path-val">${esc(a.source || '—')}</span></div><div class="wb-history-path"><span class="wb-meta-key">目标</span><span class="wb-path-val">${esc(a.target || '—')}</span></div></div>
+      </div>
+    </article>`;
+  }).join('')}</div>
+  <div class="wb-list-sub wb-history-count">当前返回的 ${logs.length} 条日志中，有 ${done.length} 条已完成记录${done.length > shown.length ? `，显示最近 ${shown.length} 条` : ''}。</div>`;
+  box.innerHTML = `<div class="wb-page-head"><div><h1>最近完成</h1><p class="wb-page-sub">仅显示已完成（status 为 moved）的整理记录；时间、路径与规则名来自服务返回的日志。</p></div></div>
+    ${e.logs ? `<div class="wb-notice wb-notice-error" role="alert">${wbIcon('alert', 'sm')}<div class="wb-notice-body">读取日志失败：${esc(e.logs)}</div></div>` : ''}${body}`;
+}
+function wbRenderInsight() {
+  const box = $('#wbInsight');
+  if (!box) return;
+  const d = wbSnapshot.data, e = wbSnapshot.errors;
+  const info = d.aiInfo;
+  const modelData = d.aiModels;
+  const models = wbArray(modelData && modelData.models);
+  const usable = models.filter((m) => m && m.usable);
+  const chosen = usable.find((m) => m.selected === true) || null;
+  const aiModelError = wbAiModelError();
+  const cache = d.cache;
+  const scheduleData = wbArray(d.schedules);
+  const upcoming = scheduleData.filter((s) => s && s.enabled && wbValidTime(s.next_run)).sort((a, b) => wbTimeMs(a.next_run) - wbTimeMs(b.next_run)).slice(0, 6);
+  const err = (key) => e[key] ? `<div class="wb-insight-error">${esc(e[key])}</div>` : '';
+  const flags = (o) => o && typeof o === 'object';
+  const cacheRow = (label, value) => `<div class="wb-insight-row"><span class="wb-insight-row-label">${esc(label)}</span><span class="wb-insight-row-value">${esc(value)}</span></div>`;
+  let cacheRows = '';
+  if (!cache) cacheRows = '<div class="wb-insight-empty">暂无缓存状态。</div>';
+  else {
+    const master = cache.enabled === true;
+    const fs = cache.file_scan, ap = cache.ai_parse, md = cache.metadata, tm = cache.tmdb;
+    const state = (on) => master && on ? '已开启' : '已关闭';
+    const num = (v) => v === null || v === undefined || v === '' ? '—' : (Number.isFinite(Number(v)) ? Number(v) : '—');
+    cacheRows = cacheRow('缓存系统', master ? '已开启' : '已关闭');
+    if (flags(fs)) cacheRows += cacheRow('文件扫描', `${state(fs.enabled)}${master && fs.enabled ? ` · 记录 ${esc(num(fs.records))}` : ''}`);
+    if (flags(ap)) cacheRows += cacheRow('AI 解析', `${state(ap.enabled)}${master && ap.enabled ? ` · 条目 ${esc(num(ap.entries))}` : ''}`);
+    if (flags(md)) cacheRows += cacheRow('元数据', `${state(md.enabled)}${master && md.enabled ? ` · 条目 ${esc(num(md.entries))}` : ''}`);
+    if (flags(tm)) cacheRows += cacheRow('TMDB', `${state(tm.enabled)}${master && tm.enabled ? ` · 条目 ${esc(num(tm.entries))}` : ''}`);
+  }
+  let aiBlock = '';
+  if (e.aiInfo || e.aiModels || aiModelError) aiBlock = `<div class="wb-insight-error">真实模型信息暂时无法读取。${aiModelError ? ` ${esc(aiModelError)}` : ''}</div>${e.aiInfo ? `<div class="wb-insight-meta">${esc(e.aiInfo)}</div>` : ''}`;
+  else {
+    const ready = !!(info && info.ready);
+    const engine = info && info.engine || d.status && d.status.ai_engine || '';
+    aiBlock = `<div class="wb-insight-model">${esc(chosen && chosen.name ? chosen.name : (info && info.model_path ? String(info.model_path).split(/[\\/]/).filter(Boolean).pop() : '未选择可用模型'))}</div>
+      <div class="wb-insight-meta">${ready ? 'AI 推理就绪' : '规则解析模式'}${engine ? ` · ${esc(engine)}` : ''}</div>
+      <div class="wb-insight-meta">${models.length ? `可用模型 ${esc(usable.length)} 个` : '暂无模型列表'}${models.length && !usable.length ? ' · 暂无可用模型' : ''}</div>`;
+  }
+  const upcomingHtml = e.schedules ? `<div class="wb-insight-error">${esc(e.schedules)}</div>` : (upcoming.length ? upcoming.map((s) => {
+    const name = s.name || wbRuleName(s.rule_id) || '未命名任务';
+    const type = s.task_type === 'prescan' ? '预扫描' : (s.task_type === 'organize' ? '整理任务' : '任务类型未知');
+    return `<button type="button" class="wb-insight-up" data-wb-go="schedule"><span class="wb-up-ic">${wbIcon(type === '预扫描' ? 'refresh' : 'calendar', 'xs')}</span><span class="wb-up-main"><span class="wb-up-title">${esc(name)}</span><span class="wb-up-meta">${esc(wbValidTime(s.next_run))} · ${esc(type)}</span></span></button>`;
+  }).join('') : '<div class="wb-insight-empty">暂无已启用且已排期的任务。</div>');
+  box.innerHTML = `
+    <section class="wb-insight-block">
+      <div class="wb-insight-head"><h2 class="wb-insight-title">${wbIcon('cpu', 'sm')}识别引擎</h2><button type="button" class="wb-link-btn" data-wb-go="ai">设置</button></div>
+      ${aiBlock}${err('aiInfo')}${err('aiModels')}
+      ${info && info.error ? `<div class="wb-insight-error">${esc(info.error)}</div>` : ''}
+    </section>
+    <section class="wb-insight-block">
+      <div class="wb-insight-head"><h2 class="wb-insight-title">${wbIcon('layers', 'sm')}缓存状态</h2><button type="button" class="wb-link-btn" data-wb-go="cache">管理</button></div>
+      <div class="wb-insight-list">${e.cache ? `<div class="wb-insight-error">${esc(e.cache)}</div>` : cacheRows}</div>
+      <div class="wb-insight-foot">仅显示启用状态与记录数，不推断命中率。</div>
+    </section>
+    <section class="wb-insight-block">
+      <div class="wb-insight-head"><h2 class="wb-insight-title">${wbIcon('calendar', 'sm')}接下来</h2><button type="button" class="wb-link-btn" data-wb-go="schedule">定时任务</button></div>
+      <div class="wb-insight-list">${upcomingHtml}</div>
+    </section>`;
+}
+function wbRenderAll() {
+  if (!wbSnapshot.loaded) return;
+  wbPaintSide();
+  wbRenderDashboard();
+  wbRenderQueue();
+  wbRenderHistory();
+  wbRenderInsight();
+}
+function wbGo(view) {
+  if (typeof switchView === 'function' && typeof viewMeta === 'object' && viewMeta[view]) switchView(view);
+}
+function wbBootUI() {
+  wbInitShell();
+  wbInitialRender();
+  document.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-wb-go]');
+    if (go) { wbGo(go.getAttribute('data-wb-go')); return; }
+    const preview = e.target.closest('[data-wb-preview]');
+    if (preview) {
+      if (preview.disabled) return;
+      const rules = wbArray(wbSnapshot.data.rules);
+      const rule = rules.find((r) => r && String(r.id) === String(preview.getAttribute('data-wb-preview')));
+      if (!rule) { toast('规则已不在当前数据中，请刷新后重试。', false); wbRefreshAll(); return; }
+      if (!rule.enabled) { toast('规则已停用，不能生成预览。', false); return; }
+      openRulePreview(rule);
+    }
+  });
+}
+// WB_READONLY_MODULE_END
+
   // ---------- 初始化 ----------
+  wbBootUI();
   (async function boot() {
     try {
       const st = await api('/auth/status');
